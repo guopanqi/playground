@@ -279,7 +279,8 @@ async function startGame(skipTutorial = false, debugLoop = null) {
   } else if (debugLoop) {
     state.flowStage = 'debug_loop';
     state.mainSongStartBar = -1;
-    state.currentPhase = (debugLoop === 'CLONE_DUET' || debugLoop === 'CLONE_TRIO' || debugLoop === 'CLONE_QUAD') ? 3 : 1;
+    const isCloneLoop = debugLoop.startsWith('CLONE_');
+    state.currentPhase = isCloneLoop ? 3 : 1;
   } else if (skipTutorial) {
     state.flowStage = 'transition_to_song';
     state.mainSongStartBar = 1;
@@ -475,8 +476,8 @@ function generateNextBar(barIndex) {
 
   if (state.flowStage === 'debug_loop') {
     const t = state.debugLoopType || 'CLONE_TRIO';
-    const isClone = t === 'CLONE_DUET' || t === 'CLONE_TRIO' || t === 'CLONE_QUAD';
-    const cloneCount = t === 'CLONE_DUET' ? 1 : (isClone ? 2 : 0);
+    const isClone = t.startsWith('CLONE_');
+    const cloneCount = (t === 'CLONE_DUET' || t === 'CLONE_PINGPONG' || t === 'CLONE_INTERLUDE') ? 1 : (isClone ? 2 : 0);
     barObj = createBar({
       bar: barIndex,
       type: t,
@@ -587,6 +588,8 @@ function scheduleUpcomingAudio() {
       audio.playCueAABB(cueTime, cue.step);
     } else if (cue.kind === 'cue_clone') {
       audio.playCueCloneVoice(cueTime, cue.voice);
+    } else if (cue.kind === 'cue_quick') {
+      audio.playQuickDrawCue(cueTime, cue.voice);
     } else if (cue.kind === 'duck') {
       audio.duckMusic(cueTime, cue.durationBeats * beatDur, 250, 0.08);
     }
@@ -646,7 +649,10 @@ function processVisualTimeline(curBeat) {
     const actor = actors[cue.actor || 'rival'] || rival;
 
     if (cue.kind === 'cue_aaab') {
-      state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.34, maxLife: 0.34 });
+      // 只有真正「报刀亮芒」那一拍（普通斩第3拍 或 静默居合第2拍）才触发中心环外扩波纹，踏步不抢戏！
+      if (cue.step === 2 || (cue.isSilentPrep && cue.step === 1)) {
+        state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.34, maxLife: 0.34 });
+      }
       if (cue.step === 0) {
         actor.leaveAfterimage();
         actor.setPose('stepBack', 0.55);
@@ -698,6 +704,16 @@ function processVisualTimeline(curBeat) {
       const tip = actor.getBladeTip(0.75);
       vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', cue.flashColor, 1.32);
       // 玩家警觉转向刚亮刀的分身方向！
+      state.playerLookTarget = actor;
+    } else if (cue.kind === 'cue_quick') {
+      // +1 拍快刀拔刀起势：骤然沉身收鞘 + 极锐利冷冽刀锷寒芒，下一拍立斩！
+      state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.3, maxLife: 0.3 });
+      actor.leaveAfterimage();
+      actor.flashWhite = 0.55;
+      actor.setPose('iaiSheath', 0.48);
+      const hilt = actor.getHiltPos();
+      vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', cue.flashColor || '#ffd88a', 1.42);
+      vfx.spawnShockRing(actor.x, actor.y, 120, cue.flashColor || '#ffd88a', 3.5, 0.26);
       state.playerLookTarget = actor;
     }
   }
@@ -874,7 +890,7 @@ function resolveHit(hit, quality) {
         vfx.triggerImpact(hit.style === 'clone' ? 0.026 : (0.035 + phase * 0.01), 'clash');
       }
 
-      const label = isPerfect ? (hit.style === 'clone' ? '破影' : (hit.style === 'aaab' ? '一闪' : '弹反')) : '格挡';
+      const label = isPerfect ? (hit.style === 'quick' ? '快闪' : (hit.style === 'clone' ? '破影' : (hit.style === 'aaab' ? '一闪' : '弹反'))) : '格挡';
       vfx.spawnCalligraphy(cx, cy - 58, label, isPerfect ? '#ffffff' : '#cfe2f0', isPerfect ? (1.0 + phase * 0.05) : 0.82);
       state.hitstop = isPerfect ? (hit.style === 'clone' ? 0.016 : 0.028 + phase * 0.008) : 0;
       state.shakeMag = (isPerfect ? 9 : 4.5) + phase * 2.2;
@@ -957,7 +973,7 @@ function sweepMissedHits(curBeat) {
   }
 }
 
-// 底部极简节拍环（自动适配 4 拍与分身轮唱 8 分音符半拍时间轴，精确标出每一道分身的 A 起势与 B 落刃！）
+// 底部全程统一的「4 拍连续律动轨」（从教学第 1 拍到终章半拍四连，永远是同一把尺子、同一种图形语言！）
 function drawGuideRing(curBeat) {
   if (!state.showGuideRing || state.screen !== 'playing' || state.bars.length === 0) return;
   const cx = state.width * 0.5;
@@ -967,158 +983,110 @@ function drawGuideRing(curBeat) {
   const beatInBar = ((curBeat % 4) + 4) % 4;
   const baseBeat = curBar.baseBeat;
 
-  const isCanonBar = curBar.type === 'CLONE_DUET' || curBar.type === 'CLONE_TRIO' || curBar.type === 'CLONE_QUAD';
-  const actorColor = (actor) => (
-    actor === 'cloneL' ? '#d096ff' : (actor === 'cloneR' ? '#a8f0ff' : '#ff7b66')
-  );
+  const railW = state.width < 460 ? 204 : 264;
+  const leftX = -railW * 0.5;
+  const beatToX = (offsetBeats) => leftX + (offsetBeats / 3.75) * railW;
+
+  const actorColor = (actor, style) => {
+    if (actor === 'cloneL') return '#d096ff';
+    if (actor === 'cloneR') return '#9ef0ff';
+    if (style === 'silent' || style === 'finale' || style === 'aaab') return '#f5cd79';
+    return '#ff6b57';
+  };
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  if (isCanonBar) {
-    // 8 格半拍时间轴 + 连续滑动光游标 + 左「听」右「斩」清晰对照！
-    const stepW = state.width < 420 ? 23 : 27;
-    const curSlot = Math.floor(beatInBar * 2);
-    const leftEdge = -3.5 * stepW - 6;
-    const rightEdge = 3.5 * stepW + 6;
+  // 1. 固定不变的 4 拍连续轨道 + 整拍微刻度（永不变形！）
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(beatToX(0), 34);
+  ctx.lineTo(beatToX(3.75), 34);
+  ctx.stroke();
 
-    // 底层轨道线
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.5;
+  // 4 个整拍基准微刻痕（0, 1, 2, 3）
+  for (let i = 0; i < 4; i++) {
+    const tx = beatToX(i);
+    ctx.strokeStyle = i === 2 ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = i === 2 ? 1.4 : 1;
     ctx.beginPath();
-    ctx.moveTo(leftEdge, 34);
-    ctx.lineTo(rightEdge, 34);
+    ctx.moveTo(tx, i === 2 ? 24 : 29);
+    ctx.lineTo(tx, i === 2 ? 44 : 39);
     ctx.stroke();
+  }
 
-    // 连续滑动的时间游标（让你一眼看清「听 → 过中线 → 斩」的准备进度！）
-    const playheadU = Math.max(0, Math.min(1, beatInBar / 4));
-    const playheadX = leftEdge + (rightEdge - leftEdge) * playheadU;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(playheadX, 24);
-    ctx.lineTo(playheadX, 44);
-    ctx.stroke();
+  // 2. 恒速滑动的实时时间游标（直观呈现当前走到了本小节的第几拍）
+  const cursorX = beatToX(Math.min(3.75, beatInBar));
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cursorX, 23);
+  ctx.lineTo(cursorX, 45);
+  ctx.stroke();
 
-    // 中间分隔竖线 + 极简「听 / 斩」标签
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, 22);
-    ctx.lineTo(0, 46);
-    ctx.stroke();
+  // 3. 在真实拍位上绘制「踏步灰点 / 报刀空心菱形 ◈ / 落刃实心光珠 ●」
+  for (const c of curBar.cues) {
+    if (c.kind === 'duck') continue;
+    const off = c.beat - baseBeat;
+    if (off < -0.05 || off > 3.85) continue;
+    const x = beatToX(off);
+    const isNow = Math.abs(beatInBar - off) < 0.22;
 
-    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = beatInBar < 2 ? 'rgba(255, 224, 155, 0.9)' : 'rgba(255, 255, 255, 0.35)';
-    ctx.fillText('听', leftEdge * 0.5, 19);
-    ctx.fillStyle = beatInBar >= 2 ? 'rgba(130, 232, 255, 0.95)' : 'rgba(255, 255, 255, 0.35)';
-    ctx.fillText('斩', rightEdge * 0.5, 19);
-
-    for (let s = 0; s < 8; s++) {
-      const slotBeat = baseBeat + s * 0.5;
-      const x = (s - 3.5) * stepW + (s >= 4 ? 6 : -6);
-      const isNow = curSlot === s;
-
-      const cue = curBar.cues.find((c) => Math.abs(c.beat - slotBeat) < 0.05 && c.kind === 'cue_clone');
-      const hit = curBar.hits.find((h) => Math.abs(h.beat - slotBeat) < 0.05);
-
-      if (hit) {
-        const col = actorColor(hit.actor);
-        const r = isNow ? 6.4 : 4.8;
-        ctx.fillStyle = hit.judged
-          ? (hit.result === 'miss' ? 'rgba(255, 70, 90, 0.45)' : '#ffffff')
-          : col;
-        if (isNow) {
-          ctx.shadowColor = col;
-          ctx.shadowBlur = 14;
-        }
-        ctx.beginPath();
-        ctx.arc(x, 34, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-
-        ctx.font = '700 9px -apple-system, BlinkMacSystemFont, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = isNow ? '#ffffff' : col;
-        ctx.fillText('B', x, 49);
-      } else if (cue) {
-        const col = actorColor(cue.actor);
-        const r = isNow ? 6.0 : 4.2;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = isNow ? 2.6 : 1.8;
-        ctx.fillStyle = isNow ? col : 'rgba(12, 12, 18, 0.72)';
-        ctx.beginPath();
-        ctx.arc(x, 34, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = '700 9px -apple-system, BlinkMacSystemFont, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.6)';
-        ctx.fillText('A', x, 49);
-      } else {
-        ctx.fillStyle = isNow ? 'rgba(255,255,255,0.45)' : 'rgba(255, 255, 255, 0.14)';
-        ctx.beginPath();
-        ctx.arc(x, 34, isNow ? 2.8 : 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  } else {
-    // 常规 4 拍时间轴 + 滑动游标
-    const labels = curBar.type === 'AABB'
-      ? ['A', 'A', 'B', 'B']
-      : (curBar.type === 'AA_SILENT_B'
-        ? ['A', 'A', '·', 'B']
-        : (curBar.type === 'AAAB' ? ['A', 'A', 'A', 'B'] : ['·', '·', '·', '·']));
-
-    const leftX = -1.5 * 32;
-    const rightX = 1.5 * 32;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(leftX, 34);
-    ctx.lineTo(rightX, 34);
-    ctx.stroke();
-
-    const playheadX = leftX + (rightX - leftX) * Math.min(1, beatInBar / 3.99);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(playheadX, 26);
-    ctx.lineTo(playheadX, 42);
-    ctx.stroke();
-
-    for (let i = 0; i < 4; i++) {
-      const x = (i - 1.5) * 32;
-      const isNow = Math.floor(beatInBar) === i;
-      const isB = labels[i] === 'B';
-      ctx.fillStyle = isNow
-        ? (isB ? '#6be0ff' : '#ffd88a')
-        : (isB ? 'rgba(107, 224, 255, 0.36)' : 'rgba(255, 255, 255, 0.2)');
+    const isQuietStep = c.kind === 'cue_aaab' && (c.step === 0 || (c.step === 1 && !c.isSilentPrep));
+    if (isQuietStep) {
+      // 踏步蓄势：极低调小灰点（不抢报刀的戏！）
+      ctx.fillStyle = isNow ? 'rgba(255, 255, 255, 0.52)' : 'rgba(255, 255, 255, 0.2)';
       ctx.beginPath();
-      ctx.arc(x, 34, isNow ? 5.2 + state.beatPulse * 2 : (isB ? 4 : 3), 0, Math.PI * 2);
+      ctx.arc(x, 34, isNow ? 3.2 : 2.2, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.45)';
-      ctx.fillText(labels[i], x, 48);
+    } else {
+      // 报刀寒芒：对应武士颜色的空心菱形 ◈（若同一拍有两把刀同时报刀，自动上下错开！）
+      const col = c.flashColor || actorColor(c.actor, curBar.isSilentBar ? 'silent' : 'normal');
+      const sz = isNow ? 10 : 7.5;
+      const yPos = c.stacked ? 21 : 34;
+      ctx.save();
+      ctx.translate(x, yPos);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = isNow ? 2.4 : 1.7;
+      ctx.fillStyle = isNow ? col : 'rgba(12, 12, 18, 0.85)';
+      ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
     }
   }
 
+  for (const h of curBar.hits) {
+    const off = h.beat - baseBeat;
+    if (off < -0.05 || off > 3.85) continue;
+    const x = beatToX(off);
+    const isNow = Math.abs(beatInBar - off) < 0.22;
+    const col = actorColor(h.actor, h.style);
+    const r = isNow ? 6.6 : 5.0;
+
+    ctx.save();
+    ctx.fillStyle = h.judged
+      ? (h.result === 'miss' ? 'rgba(255, 70, 90, 0.45)' : '#ffffff')
+      : col;
+    if (isNow && !h.judged) {
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 14;
+    }
+    ctx.beginPath();
+    ctx.arc(x, 34, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 4. 中心判定圆环 + A 外扩 / B 内缩
   const baseR = 21;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(0, 0, baseR, 0, Math.PI * 2);
   ctx.stroke();
 
-  // A 拍起势外扩波纹（视觉直觉：外扩 = 对手在报节奏「听」，内缩 = 即将落刃「按」！）
   for (const cp of state.guideCallPulses) {
     const u = 1 - cp.life / cp.maxLife;
     ctx.strokeStyle = cp.color;
@@ -1136,9 +1104,7 @@ function drawGuideRing(curBeat) {
     if (remain > -0.14 && remain < 1.25) {
       const r = baseR + Math.max(0, remain) * 44;
       const alpha = Math.max(0, 1 - Math.abs(remain) * 0.78);
-      ctx.strokeStyle = h.actor === 'cloneL'
-        ? '#d096ff'
-        : (h.actor === 'cloneR' ? '#a8f0ff' : (h.style === 'aabb' || h.style === 'clone' ? '#6be0ff' : '#ffd88a'));
+      ctx.strokeStyle = actorColor(h.actor, h.style);
       ctx.globalAlpha = alpha * 0.9;
       ctx.lineWidth = 2.4;
       ctx.beginPath();

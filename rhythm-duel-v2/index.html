@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>听刃 · KIKIBA II（两拍回声版）</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <!-- 极简沉浸式局内抬头 -->
+  <header id="hud" class="hud hidden">
+    <div class="hud-top-row">
+      <div class="hud-left">
+        <div class="act-inline">
+          <span id="act-num" class="act-num">习</span>
+          <span id="act-title" class="act-title">两拍 · 回声</span>
+        </div>
+        <div id="hp-group" class="hp-group hidden-soft">
+          <div class="hp-bar"><div id="player-hp" class="hp-fill player-fill"></div></div>
+          <div class="hp-bar"><div id="rival-hp" class="hp-fill rival-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div id="score-block" class="score-block hidden-soft">
+          <div id="combo-wrap" class="combo-wrap">
+            <span id="combo-num" class="combo-num">0</span>
+            <span class="combo-label">连闪</span>
+          </div>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-debug-hud" class="chip-btn" title="切换调试实验台 (D)">调试</button>
+          <button id="btn-skip-practice" class="chip-btn accent-gold hidden-soft">跳过</button>
+          <button id="btn-restart-hud" class="chip-btn">重来</button>
+          <button id="btn-menu-hud" class="chip-btn">菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 顶部安全区居中：简短招式名 + 两枚极简达标圆点 -->
+    <div class="hud-center-strip">
+      <div id="phrase-banner" class="phrase-banner">
+        <span id="phrase-pattern" class="phrase-pattern"></span>
+        <span id="phrase-jp" class="phrase-jp"></span>
+        <span id="phrase-hint" class="phrase-hint"></span>
+      </div>
+
+      <div id="practice-seals" class="practice-seals hidden-soft">
+        <span class="seal-dot" id="seal-pip-0"></span>
+        <span class="seal-dot" id="seal-pip-1"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 底部极细曲目进度条 -->
+  <div id="progress-bar" class="progress-bar hidden">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+
+  <!-- 极致克制的电影感对决开屏 -->
+  <section id="title-screen" class="title-stage visible">
+    <div class="cinema-bar cinema-top"></div>
+    <div class="cinema-bar cinema-bottom"></div>
+
+    <button id="btn-settings" class="settings-trigger" title="设置" aria-label="设置">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+
+    <div id="settings-popover" class="settings-popover hidden">
+      <div class="popover-title">对决设定 · 两拍回声版</div>
+      <label class="lab-item">
+        <span>音频延迟校准 <strong id="offset-val">0 ms</strong></span>
+        <input id="offset-slider" type="range" min="-120" max="120" step="5" value="0" />
+      </label>
+      <label class="lab-check">
+        <input id="chk-guide-ring" type="checkbox" checked />
+        <span>显示底部两拍回声尺</span>
+      </label>
+      <button id="btn-start-song" class="popover-action-btn">跳过习拍 · 直入正曲</button>
+      <button id="btn-open-debug" class="popover-action-btn accent-debug">进入调试实验台（单段循环 / 自动示范）</button>
+    </div>
+
+    <div class="title-header">
+      <div class="title-emblem">
+        <span class="seal-mark">回声</span>
+        <div class="title-wordmark">
+          <h1 class="game-title">听 刃</h1>
+          <span class="en-sub">K I K I B A · E C H O</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="title-spacer"></div>
+
+    <div class="title-footer">
+      <button id="btn-start-full" class="duel-cta">
+        <span class="cta-sheen"></span>
+        <span class="cta-main">拔 刀 对 决</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 结算浮层 -->
+  <section id="result-screen" class="overlay hidden">
+    <div class="result-card">
+      <div id="result-stamp" class="result-stamp">斩</div>
+      <h2 id="result-title" class="result-title">一闪破阵</h2>
+      <p id="result-sub" class="result-sub">闻芒两拍，万影皆在一念之中。</p>
+
+      <div class="result-stats">
+        <div class="stat-box">
+          <span class="stat-val" id="stat-rank">S</span>
+          <span class="stat-label">评价</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-acc">100%</span>
+          <span class="stat-label">合拍率</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-perfect">0</span>
+          <span class="stat-label">一闪</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-good">0</span>
+          <span class="stat-label">格挡</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-miss">0</span>
+          <span class="stat-label">失势</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-maxcombo">0</span>
+          <span class="stat-label">最高连闪</span>
+        </div>
+      </div>
+
+      <div class="result-actions">
+        <button id="btn-retry-song" class="primary-btn compact">再战正曲</button>
+        <button id="btn-retry" class="ghost-btn">重温习拍</button>
+        <button id="btn-back-title" class="ghost-btn">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 调试实验台（默认隐藏，左下角紧凑悬浮） -->
+  <aside id="debug-dock" class="debug-dock hidden">
+    <div class="debug-head">
+      <span class="debug-title">两拍回声实验台</span>
+      <span id="debug-delta" class="debug-delta">-- ms</span>
+      <button id="btn-close-debug" class="debug-close" title="收起 (D)">×</button>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-label">单段循环 / 跳段（全遵守 +2 拍回声律）</div>
+      <div class="debug-grid" id="debug-pattern-btns">
+        <button class="dbg-btn" data-loop="IAI">居合 ·◈·⚔</button>
+        <button class="dbg-btn" data-loop="DOUBLE">双斩 ◈◈⚔⚔</button>
+        <button class="dbg-btn" data-loop="DUET_RELAY">二影轮唱 4连</button>
+        <button class="dbg-btn active" data-loop="TRIO_RELAY">三影轮唱 6连</button>
+        <button class="dbg-btn" data-loop="TRIO_HALF">三影半拍 3连</button>
+        <button class="dbg-btn" data-loop="QUAD_HALF">万影半拍 4连</button>
+        <button class="dbg-btn span-2" data-loop="ACT3_FULL">连续演奏第三乐章</button>
+      </div>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-label">语速</div>
+      <div class="debug-row" id="debug-speed-btns">
+        <button class="dbg-btn" data-speed="0.7">0.7×</button>
+        <button class="dbg-btn" data-speed="0.85">0.85×</button>
+        <button class="dbg-btn active" data-speed="1">1.0×</button>
+      </div>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-row">
+        <button id="btn-dbg-autoplay" class="dbg-btn toggle-btn">自动示范: 关</button>
+        <button id="btn-dbg-backing" class="dbg-btn toggle-btn">伴奏: 全配乐</button>
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>

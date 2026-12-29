@@ -403,120 +403,141 @@ export class AudioEngine {
     }
   }
 
-  // ====== 两大基础语句的清晰听觉提示音 ======
+  // ====== 统一听觉母语：区分「沉步蓄势音」与「同族多声部报刀音」 ======
 
-  // 语句一【AAAB】的 A 拍：沉稳递增的步点/刀鸣（step 0, 1, 2 逐拍升调，天然导向第 4 拍 B！）
-  playCueAAAB(time, stepIndex, isSilentPrep = false) {
-    if (stepIndex < 2) {
-      const baseFreq = stepIndex === 0 ? 1150 : 1480;
-      const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(baseFreq, time);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.84, time + 0.065);
+  // 1. 沉步定拍音（用于 ---x 普通斩前两拍踏步，低沉克制，明确区分于出刀报拍！）
+  playStepThump(time, stepIndex = 0) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const f = stepIndex === 0 ? 102 : 114;
+    osc.frequency.setValueAtTime(f, time);
+    osc.frequency.exponentialRampToValueAtTime(48, time + 0.11);
 
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, time);
-      g.gain.linearRampToValueAtTime(0.36, time + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.001, time + 0.08);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, time);
+    g.gain.linearRampToValueAtTime(0.32, time + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
+    osc.connect(g);
+    g.connect(this.cueBus);
+    osc.start(time);
+    osc.stop(time + 0.16);
 
-      osc.connect(g);
-      g.connect(this.cueBus);
-      osc.start(time);
-      osc.stop(time + 0.09);
-
-      // 干脆木击声
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = baseFreq * 1.4;
-      bp.Q.value = 3.5;
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.28, time);
-      ng.gain.exponentialRampToValueAtTime(0.001, time + 0.032);
-      noise.connect(bp);
-      bp.connect(ng);
-      ng.connect(this.cueBus);
-      noise.start(time);
-      noise.stop(time + 0.04);
-
-      // 静默变奏：在 Beat 1 响起清越风铃，随后 Beat 2 彻底静默留白，Beat 3 一闪！
-      if (isSilentPrep && stepIndex === 1) {
-        this.playChime(time, true);
-      }
-    } else {
-      // 标准 AAAB 的第 3 拍 A：清脆金属拔刀/风铃提示（下一拍立刻斩！）
-      this.playChime(time, false);
-    }
-  }
-
-  // 语句二【AABB】的 A 拍：更高亮清脆的双击拍子木「哒！哒！」，一眼/一耳区别于 AAAB！
-  playCueAABB(time, stepIndex) {
-    const freqs = stepIndex === 0 ? [2080, 2860] : [2480, 3360];
-    freqs.forEach((f, idx) => {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, time);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.9, time + 0.055);
-
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, time);
-      g.gain.linearRampToValueAtTime(idx === 0 ? 0.42 : 0.28, time + 0.002);
-      g.gain.exponentialRampToValueAtTime(0.001, time + 0.07);
-
-      osc.connect(g);
-      g.connect(this.cueBus);
-      osc.start(time);
-      osc.stop(time + 0.08);
-    });
-
+    // 轻微踏石沙砾感
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = stepIndex === 0 ? 2900 : 3600;
-    bp.Q.value = 3.2;
+    bp.frequency.value = 620;
+    bp.Q.value = 1.6;
     const ng = this.ctx.createGain();
-    ng.gain.setValueAtTime(0.32, time);
-    ng.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
+    ng.gain.setValueAtTime(0.14, time);
+    ng.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
     noise.connect(bp);
     bp.connect(ng);
     ng.connect(this.cueBus);
     noise.start(time);
-    noise.stop(time + 0.036);
+    noise.stop(time + 0.05);
   }
 
-  // 分身多重唱提示音：清晰五声音阶阶梯（D5 → G5 → A5 → D6）+ 干脆木拍瞬态 + 立体声方位感，闭眼也能一耳分清三声部！
-  playCueCloneVoice(time, voiceIndex = 0) {
+  // 专属「+1 拍快刀」提示音：清脆冷铁拔刀「嚓!」，与 +2 拍木拍声部一耳区分！
+  playQuickDrawCue(time, voiceIndex = 0) {
+    const pans = [-0.1, -0.58, 0.58];
+    const pitchMul = voiceIndex === 1 ? 1.24 : (voiceIndex === 2 ? 1.42 : 1.0);
+
+    const outNode = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
+    if (outNode.pan) outNode.pan.setValueAtTime(pans[voiceIndex % 3], time);
+    outNode.connect(this.cueBus);
+
+    // 1. 锐利金属出鞘擦音（高频上扫噪声）
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400 * pitchMul, time);
+    bp.frequency.exponentialRampToValueAtTime(6800 * pitchMul, time + 0.14);
+    bp.Q.value = 5.2;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, time);
+    ng.gain.linearRampToValueAtTime(0.46, time + 0.012);
+    ng.gain.exponentialRampToValueAtTime(0.001, time + 0.17);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(outNode);
+    noise.start(time);
+    noise.stop(time + 0.19);
+
+    // 2. 冷冽短促刀鸣泛音（听完下一拍立斩！）
+    [1975.5 * pitchMul, 3135.9 * pitchMul].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, time);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.04, time + 0.09);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, time);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.34 : 0.18, time + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+      osc.connect(g);
+      g.connect(outNode);
+      osc.start(time);
+      osc.stop(time + 0.18);
+    });
+  }
+
+  // 语句一【普通斩 / 静默居合】：普通斩第3拍使用专属「+1拍快刀拔刀嚓!」，与后期快刀合奏完全统一！
+  playCueAAAB(time, stepIndex, isSilentPrep = false) {
+    if (stepIndex === 0) {
+      this.playStepThump(time, 0);
+    } else if (stepIndex === 1) {
+      if (isSilentPrep) {
+        this.playChime(time, true);
+      } else {
+        this.playStepThump(time, 1);
+      }
+    } else {
+      // 普通斩第 3 拍：专属 +1 拍拔刀声「嚓!」（下一拍立斩！）
+      this.playQuickDrawCue(time, 0);
+    }
+  }
+
+  // 语句二【二连斩 --xx】：从第一小节起就使用与分身重奏完全同族的本体报刀声部（微升一点点尾音区分两刀）！
+  playCueAABB(time, stepIndex) {
+    this.playCueCloneVoice(time, stepIndex === 0 ? 0 : 0, stepIndex === 1 ? 1.06 : 1.0);
+  }
+
+  // 全曲统一报刀声部家族（五声音阶阶梯 D5 → G5 → A5 → D6 + 干脆木拍 + 立体声方位）
+  // 单挑时只响声部 0（本体红）；分身登场后，墨紫声部 1 与霜青声部 2 自然叠入形成真·多重唱！
+  playCueCloneVoice(time, voiceIndex = 0, pitchMul = 1.0) {
     const voiceProfiles = [
-      { note: 587.33, wood: 1480, pan: -0.15 }, // 声部 0（本体 · 赤红）：D5 沉稳清晰
-      { note: 783.99, wood: 2150, pan: -0.58 }, // 声部 1（左影 · 墨紫）：G5 左声道明亮跃升
-      { note: 880.00, wood: 2880, pan: 0.58 },  // 声部 2（右影 · 霜白）：A5 右声道清脆高扬
-      { note: 1174.66, wood: 3560, pan: 0.0 },  // 声部 3（四连顶音）：D6 中央极亮收束
+      { note: 587.33, wood: 1580, pan: -0.12 }, // 声部 0（本体 · 赤红）：D5
+      { note: 783.99, wood: 2150, pan: -0.58 }, // 声部 1（左影 · 墨紫）：G5 左声道
+      { note: 880.00, wood: 2880, pan: 0.58 },  // 声部 2（右影 · 霜青）：A5 右声道
+      { note: 1174.66, wood: 3560, pan: 0.0 },  // 声部 3（四连顶音）：D6 居中
     ];
     const p = voiceProfiles[voiceIndex % voiceProfiles.length];
+    const noteFreq = p.note * pitchMul;
+    const woodFreq = p.wood * pitchMul;
 
     const outNode = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
     if (outNode.pan) outNode.pan.setValueAtTime(p.pan, time);
     outNode.connect(this.cueBus);
 
-    // 1. 极具辨识度的音阶主音（让多重唱像真正的音乐旋律阶梯一样好听好记！）
+    // 1. 清晰音阶铃韵主音
     const tone = this.ctx.createOscillator();
     const overtone = this.ctx.createOscillator();
     tone.type = 'triangle';
     overtone.type = 'sine';
-    tone.frequency.setValueAtTime(p.note, time);
-    overtone.frequency.setValueAtTime(p.note * 2, time);
+    tone.frequency.setValueAtTime(noteFreq, time);
+    overtone.frequency.setValueAtTime(noteFreq * 2, time);
 
     const tGain = this.ctx.createGain();
     tGain.gain.setValueAtTime(0.001, time);
-    tGain.gain.linearRampToValueAtTime(0.56, time + 0.004);
-    tGain.gain.exponentialRampToValueAtTime(0.001, time + 0.24);
+    tGain.gain.linearRampToValueAtTime(0.52, time + 0.004);
+    tGain.gain.exponentialRampToValueAtTime(0.001, time + 0.22);
 
     const oGain = this.ctx.createGain();
     oGain.gain.setValueAtTime(0.001, time);
-    oGain.gain.linearRampToValueAtTime(0.26, time + 0.003);
-    oGain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+    oGain.gain.linearRampToValueAtTime(0.24, time + 0.003);
+    oGain.gain.exponentialRampToValueAtTime(0.001, time + 0.15);
 
     tone.connect(tGain);
     overtone.connect(oGain);
@@ -524,14 +545,14 @@ export class AudioEngine {
     oGain.connect(outNode);
     tone.start(time);
     overtone.start(time);
-    tone.stop(time + 0.26);
-    overtone.stop(time + 0.18);
+    tone.stop(time + 0.24);
+    overtone.stop(time + 0.17);
 
-    // 2. 极干脆的拍子木打击瞬态（穿透任何背景鼓点！）
+    // 2. 干脆拍子木打击瞬态
     const click = this.ctx.createOscillator();
     click.type = 'triangle';
-    click.frequency.setValueAtTime(p.wood, time);
-    click.frequency.exponentialRampToValueAtTime(p.wood * 0.82, time + 0.045);
+    click.frequency.setValueAtTime(woodFreq, time);
+    click.frequency.exponentialRampToValueAtTime(woodFreq * 0.82, time + 0.045);
     const cGain = this.ctx.createGain();
     cGain.gain.setValueAtTime(0.001, time);
     cGain.gain.linearRampToValueAtTime(0.46, time + 0.002);
@@ -545,10 +566,10 @@ export class AudioEngine {
     noise.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = p.wood * 1.15;
+    bp.frequency.value = woodFreq * 1.15;
     bp.Q.value = 3.0;
     const ng = this.ctx.createGain();
-    ng.gain.setValueAtTime(0.36, time);
+    ng.gain.setValueAtTime(0.35, time);
     ng.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
     noise.connect(bp);
     bp.connect(ng);

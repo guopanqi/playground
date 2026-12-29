@@ -30,6 +30,7 @@ jobs:
           cp index.html _site/
           cp -R issen/dist _site/issen
           cp -R rhythm-duel _site/rhythm-duel
+          cp -R rhythm-duel-v2 _site/rhythm-duel-v2
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
