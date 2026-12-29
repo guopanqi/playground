@@ -224,9 +224,9 @@ export function createBar(spec) {
   return barObj;
 }
 
-// 完整正曲三乐章（30 小节：鸣弦 → 旋阵 → 分身多重唱高潮！）
+// 完整正曲三乐章（39 小节：鸣弦 → 旋阵 → 充裕的二影 / 三影 / 万影四连分身轮唱高潮！）
 export const MAIN_SONG_SPECS = [
-  // ===== 第一乐章 · 鸣弦开锋（单挑基本功，建立心流） =====
+  // ===== 第一乐章 · 鸣弦开锋（8 小节：单挑基本功，建立心流） =====
   { type: 'AAAB', phase: 1, cloneCount: 0 },
   { type: 'AAAB', phase: 1, cloneCount: 0 },
   { type: 'AABB', phase: 1, cloneCount: 0 },
@@ -236,7 +236,7 @@ export const MAIN_SONG_SPECS = [
   { type: 'AABB', phase: 1, cloneCount: 0 },
   { type: 'AA_SILENT_B', phase: 1, cloneCount: 0, showTutorialHint: true },
 
-  // ===== 第二乐章 · 旋阵流光（圆形石阵旋转，节奏融合升华） =====
+  // ===== 第二乐章 · 旋阵流光（8 小节：圆形石阵旋转，节奏融合升华） =====
   { type: 'AAAB', phase: 2, cloneCount: 0 },
   { type: 'AABB', phase: 2, cloneCount: 0 },
   { type: 'AAAB', phase: 2, cloneCount: 0 },
@@ -246,18 +246,32 @@ export const MAIN_SONG_SPECS = [
   { type: 'AABB', phase: 2, cloneCount: 0 },
   { type: 'AA_SILENT_B', phase: 2, cloneCount: 0 },
 
-  // ===== 第三乐章 · 分身轮唱（一分为二 → 一分为三 → 多重唱连环合击！） =====
+  // ===== 第三乐章 · 分身轮唱（23 小节：二影适应 → 三影连打 → 万影四连高潮 → 终结收尾） =====
+  // 段落 A：二影初现（6 小节，充分适应双声部切分）
   { type: 'CLONE_DUET', phase: 3, cloneCount: 1, showTutorialHint: true },
+  { type: 'CLONE_DUET', phase: 3, cloneCount: 1 },
   { type: 'CLONE_DUET', phase: 3, cloneCount: 1 },
   { type: 'AABB', phase: 3, cloneCount: 1 },
   { type: 'CLONE_DUET', phase: 3, cloneCount: 1 },
   { type: 'AA_SILENT_B', phase: 3, cloneCount: 1 },
+
+  // 段落 B：三影轮唱（8 小节，连续 4 遍吃透律动后再融合变奏）
   { type: 'CLONE_TRIO', phase: 3, cloneCount: 2, showTutorialHint: true },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
   { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
   { type: 'CLONE_DUET', phase: 3, cloneCount: 2 },
   { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
-  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2, showTutorialHint: true },
   { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'AA_SILENT_B', phase: 3, cloneCount: 2 },
+
+  // 段落 C：万影四连高潮（6 小节四连爽打 + 三影归真终结一闪 + 2 小节余韵）
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2, showTutorialHint: true },
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2 },
   { type: 'AA_SILENT_B', phase: 3, cloneCount: 0, isFinale: true },
   { type: 'OUTRO', phase: 3, cloneCount: 0 },
   { type: 'OUTRO', phase: 3, cloneCount: 0 },

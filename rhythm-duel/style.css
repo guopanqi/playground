@@ -38,6 +38,11 @@ body {
 
 .hidden {
   opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.hidden * {
   pointer-events: none !important;
 }
 

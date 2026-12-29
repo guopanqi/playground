@@ -245,6 +245,9 @@ function syncPracticeSealsUI() {
 
 async function startGame(skipTutorial = false, debugLoop = null) {
   await audio.init();
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
   ui.settingsPopover.classList.add('hidden');
 
   state.skipTutorial = skipTutorial;
@@ -765,7 +768,7 @@ function resolveHit(hit, quality) {
       state.combo++;
       state.maxCombo = Math.max(state.maxCombo, state.combo);
       state.momentum = Math.min(1, state.momentum + (isPerfect ? 0.1 : 0.04));
-      const dmg = hit.isFinale ? 100 : (hit.style === 'silent' ? 5 : 2.1);
+      const dmg = hit.isFinale ? 100 : (hit.style === 'silent' ? 2.4 : 1.15);
       state.rivalHp = Math.max(0, state.rivalHp - dmg);
     }
 
