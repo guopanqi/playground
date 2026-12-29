@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,user-scalable=no"
+  /><link rel="icon" href="data:," /><title>一闪 · 落花庭</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #05090f;
+      color: #fff9e9;
+      overflow: hidden;
+      user-select: none;
+      touch-action: none;
+      font-family: "Songti SC", serif;
+    }
+    main {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: min(100vw, 177.778vh);
+      height: min(56.25vw, 100vh);
+      font-size: min(1.5vw, 2.66vh);
+      text-align: center;
+      cursor: pointer;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+    }
+    header,
+    aside {
+      position: absolute;
+      top: 4%;
+      letter-spacing: 0.3em;
+      font-size: 0.75em;
+    }
+    header {
+      left: 4%;
+    }
+    aside {
+      right: 4%;
+    }
+    button {
+      background: none;
+      color: inherit;
+      border: 0;
+      font: inherit;
+      letter-spacing: 0.14em;
+      cursor: pointer;
+      padding: 0.5em 0.8em;
+    }
+    button:hover {
+      color: #ff7162;
+    }
+    #title {
+      position: absolute;
+      top: 19%;
+      width: 100%;
+      color: #0c151e;
+      font-size: 5.2em;
+      letter-spacing: 0.1em;
+      font-weight: 900;
+      font-family: "Kaiti SC", "STKaiti", serif;
+    }
+    b {
+      background: #ae251a;
+      color: #fff2ce;
+      font: normal 0.13em serif;
+      letter-spacing: 0;
+      writing-mode: vertical-rl;
+      padding: 0.35em 0.16em;
+      vertical-align: middle;
+    }
+    footer {
+      position: absolute;
+      bottom: 6%;
+      width: 100%;
+      letter-spacing: 0.18em;
+      text-shadow: 0 1px 5px black;
+    }
+    small {
+      display: block;
+      margin-top: 1em;
+      font: 0.69em system-ui;
+      letter-spacing: 0.16em;
+      color: #d2d2ca;
+    }
+    #hint {
+      font-size: 1.14em;
+    }
+    i {
+      display: inline-block;
+      width: 0.5em;
+      height: 0.5em;
+      transform: rotate(45deg);
+      border: 1px solid white;
+      margin: 0 0.6em;
+    }
+    i.on {
+      background: #ff5440;
+      box-shadow: 0 0 18px red;
+      border-color: #ffad8e;
+    }
+  </style>
+  <main>
+    <header>壹　／　落花庭</header>
+    <aside>
+      <button id="demo">观演</button><button id="low">弱闪 · 关</button>
+    </aside>
+    <div id="title">一闪<b>居合</b></div>
+    <footer>
+      <div id="hint">按空格或轻触开战</div>
+      <small id="sub">听三声刀鸣　·　第四拍弹反</small>
+    </footer>
+  </main>
+  <script type="module" src="./src/main.ts"></script>
+</html>
