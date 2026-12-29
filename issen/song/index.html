@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
+  /><title>碎月 · 一闪</title
+  ><link rel="icon" href="data:," /><link rel="stylesheet" href="./style.css" />
+  <canvas></canvas>
+  <header>
+    <span>一 闪　 <em> / </em>　<small id="phase">序　章</small></span>
+    <div>
+      <button id="pause" hidden>暂停</button><button id="settings">设置</button>
+    </div>
+  </header>
+  <main id="home">
+    <div class="title">
+      <small>月 下 交 锋</small>
+      <h1>碎月</h1>
+      <em>一曲　·　六十四秒</em>
+    </div>
+    <section>
+      <p>听三声，接一刀　 <em>／</em>　听三连，回三刀</p>
+      <button class="gold" id="start" disabled>调弦中…</button>
+      <div>
+        <button id="watch">观演</button><button id="practice">分段练习</button>
+      </div>
+    </section>
+  </main>
+  <main id="game" hidden>
+    <div id="combo"></div>
+    <div id="feedback"></div>
+    <section>
+      <div id="prompt"></div>
+      <div id="beats"></div>
+      <small id="help"></small>
+    </section>
+    <div id="progress"></div>
+  </main>
+  <main class="veil" hidden id="panel">
+    <article>
+      <h2 id="heading"></h2>
+      <div id="options"></div>
+      <button id="back">返回</button>
+    </article>
+  </main>
+  <script type="module" src="./game.ts"></script>
+</html>

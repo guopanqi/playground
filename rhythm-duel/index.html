@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>听刃 · KIKIBA</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <!-- 顶部极简对决抬头 -->
+  <header id="hud" class="hud hidden">
+    <div class="hud-left">
+      <div class="act-badge">
+        <span id="act-num" class="act-num">习</span>
+        <div class="act-meta">
+          <div id="act-title" class="act-title">初试 · 听刃</div>
+          <div id="act-sub" class="act-sub">PRACTICE · PASS TWICE TO ADVANCE</div>
+        </div>
+      </div>
+      <div id="hp-group" class="hp-group hidden-soft">
+        <div class="hp-row">
+          <span class="hp-label player-label">己 · 心神</span>
+          <div class="hp-bar"><div id="player-hp" class="hp-fill player-fill"></div></div>
+        </div>
+        <div class="hp-row">
+          <span class="hp-label rival-label">敌 · 剑意</span>
+          <div class="hp-bar"><div id="rival-hp" class="hp-fill rival-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-center">
+      <div id="phrase-banner" class="phrase-banner">
+        <span id="phrase-pattern" class="phrase-pattern"></span>
+        <span id="phrase-jp" class="phrase-jp"></span>
+        <span id="phrase-hint" class="phrase-hint"></span>
+      </div>
+
+      <!-- 节奏天国式习拍达标印记（完成 2 次即过关） -->
+      <div id="practice-seals" class="practice-seals hidden-soft">
+        <span id="practice-label" class="practice-label">完成两次进入下一式</span>
+        <div class="seal-row">
+          <span class="seal-pip" id="seal-pip-0">壱</span>
+          <span class="seal-pip" id="seal-pip-1">弐</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <div id="score-block" class="score-block hidden-soft">
+        <div id="combo-wrap" class="combo-wrap">
+          <span id="combo-num" class="combo-num">0</span>
+          <span class="combo-label">连闪</span>
+        </div>
+        <div class="momentum-wrap">
+          <span class="momentum-label">势</span>
+          <div class="momentum-track"><div id="momentum-fill" class="momentum-fill"></div></div>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-skip-practice" class="chip-btn accent-gold hidden-soft" title="直接进入正曲">跳过练习</button>
+        <button id="btn-toggle-guide" class="chip-btn active" title="切换底部节拍辅助环">节拍环: 开</button>
+        <button id="btn-restart-hud" class="chip-btn" title="重新开始 (R)">重来</button>
+        <button id="btn-menu-hud" class="chip-btn" title="返回标题 (Esc)">菜单</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 底部极简曲目进度条（仅正曲显示） -->
+  <div id="progress-bar" class="progress-bar hidden">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+
+  <!-- 电影感全屏对决开屏（中间完全留空展示双武士拔刀对峙！） -->
+  <section id="title-screen" class="title-stage visible">
+    <div class="cinema-bar cinema-top"></div>
+    <div class="cinema-bar cinema-bottom"></div>
+
+    <div class="title-header">
+      <div class="title-emblem">
+        <span class="seal-mark">聴刃</span>
+        <div class="title-wordmark">
+          <h1 class="game-title">听 刃</h1>
+          <span class="en-sub">K I K I B A</span>
+        </div>
+      </div>
+      <p class="tagline">闻拍拔刀 · 刃落无虚</p>
+    </div>
+
+    <!-- 中央舞台完全开放给 Canvas 上的双武士对峙 -->
+    <div class="title-spacer"></div>
+
+    <div class="title-footer">
+      <button id="btn-start-full" class="duel-cta">
+        <span class="cta-sheen"></span>
+        <span class="cta-main">拔 刀 对 决</span>
+        <span class="cta-sub">PRESS TO DUEL</span>
+      </button>
+
+      <div class="title-sub-actions">
+        <button id="btn-start-song" class="text-link-btn">跳过习拍 · 直入正曲</button>
+        <span class="sep">·</span>
+        <span class="key-pill">空格 / J / 左键</span>
+      </div>
+    </div>
+
+    <!-- 右下角低调设置入口（不破坏开屏游戏感） -->
+    <button id="btn-settings" class="settings-trigger" title="校准与偏好设置" aria-label="设置">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+      <span>设置</span>
+    </button>
+
+    <div id="settings-popover" class="settings-popover hidden">
+      <div class="popover-title">对决设定</div>
+      <label class="lab-item">
+        <span>音频延迟校准 <strong id="offset-val">0 ms</strong></span>
+        <input id="offset-slider" type="range" min="-120" max="120" step="5" value="0" />
+      </label>
+      <label class="lab-check">
+        <input id="chk-guide-ring" type="checkbox" checked />
+        <span>显示底部节拍辅助环</span>
+      </label>
+    </div>
+  </section>
+
+  <!-- 结算浮层 -->
+  <section id="result-screen" class="overlay hidden">
+    <div class="result-card">
+      <div id="result-stamp" class="result-stamp">斬</div>
+      <h2 id="result-title" class="result-title">一闪破阵</h2>
+      <p id="result-sub" class="result-sub">刀锋寒芒未落而心已至，已得听刃真意。</p>
+
+      <div class="result-stats">
+        <div class="stat-box">
+          <span class="stat-val" id="stat-rank">S</span>
+          <span class="stat-label">评价</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-acc">100%</span>
+          <span class="stat-label">合拍率</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-perfect">0</span>
+          <span class="stat-label">一闪 PERFECT</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-good">0</span>
+          <span class="stat-label">格挡 GOOD</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-miss">0</span>
+          <span class="stat-label">失势 MISS</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="stat-maxcombo">0</span>
+          <span class="stat-label">最高连闪</span>
+        </div>
+      </div>
+
+      <div class="result-actions">
+        <button id="btn-retry-song" class="primary-btn compact">再战正曲</button>
+        <button id="btn-retry" class="ghost-btn">从习拍重来</button>
+        <button id="btn-back-title" class="ghost-btn">返回标题</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>
