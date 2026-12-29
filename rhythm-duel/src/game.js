@@ -654,63 +654,66 @@ function processVisualTimeline(curBeat) {
         state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.34, maxLife: 0.34 });
       }
       if (cue.step === 0) {
+        // 踏步后撤：纯身法蓄势，绝不亮刀芒
         actor.leaveAfterimage();
         actor.setPose('stepBack', 0.55);
         state.rivalDepth = 38;
         state.rivalLateral = 0;
-        vfx.spawnShockRing(actor.x, actor.y, 90, 'rgba(220, 215, 208, 0.55)', 4, 0.28);
-        vfx.field.spawnStoneDebris(actor.x, actor.y, 8, 280);
+        vfx.spawnShockRing(actor.x, actor.y, 90, 'rgba(220, 215, 208, 0.45)', 3.5, 0.26);
+        vfx.field.spawnStoneDebris(actor.x, actor.y, 7, 260);
       } else if (cue.step === 1) {
+        // 沉身入黑墨池：只有「静默居合」这一拍是真正报刀，才亮猩红长寒芒；普通斩第2拍仅沉身蓄势，不亮刀芒！
         actor.leaveAfterimage();
         actor.setPose('iaiSheath', 1.5);
         state.rivalDepth = 68;
         vfx.spawnInkPool(actor.x, actor.y, 115 + p * 16, 0.9);
-        const hilt = actor.getHiltPos();
-        vfx.spawnBladeGleam(
-          hilt.x, hilt.y,
-          actor.facing + Math.PI * 0.5,
-          '#ffffff',
-          cue.isSilentPrep ? '#ff4b5c' : '#ffd280',
-          cue.isSilentPrep ? 1.35 : 0.95
-        );
+        if (cue.isSilentPrep) {
+          actor.flashWhite = 0.45;
+          const hilt = actor.getHiltPos();
+          vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', '#ff4b5c', 1.4);
+          vfx.spawnShockRing(actor.x, actor.y, 130, 'rgba(255, 120, 136, 0.72)', 3.5, 0.3);
+        }
       } else {
-        actor.setPose('iaiSheath', 0.9);
-        actor.flashWhite = 0.45;
+        // 普通斩第3拍（+1拍快刀报刀）：与双影快刀/空拍插刀 100% 同一套拔刀寒芒视觉！
+        actor.setPose('iaiSheath', 0.52);
+        actor.flashWhite = 0.52;
         const hilt = actor.getHiltPos();
-        vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', '#ffdf9a', 1.45 + p * 0.16);
-        vfx.spawnShockRing(actor.x, actor.y, 130, 'rgba(255, 236, 190, 0.72)', 3, 0.26);
+        vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', '#ffd88a', 1.42);
+        vfx.spawnShockRing(actor.x, actor.y, 120, '#ffd88a', 3.5, 0.26);
       }
     } else if (cue.kind === 'cue_aabb') {
-      state.guideCallPulses.push({ color: '#ff6b7d', life: 0.34, maxLife: 0.34 });
+      // +2 拍连斩家族：与分身轮唱（cue_clone）完全同一套「影步甩黑墨弧鞭 + 刀尖寒芒 + 气环」视觉！
+      state.guideCallPulses.push({ color: '#ff6b57', life: 0.34, maxLife: 0.34 });
       const side = cue.step === 0 ? -1 : 1;
       actor.leaveAfterimage('rgba(10, 10, 14, 0.8)');
-      actor.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.45);
-      state.rivalLateral = side * (78 + p * 12);
+      actor.flashWhite = 0.4;
+      actor.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.42);
+      state.rivalLateral = side * (72 + p * 10);
       state.rivalDepth = 18;
 
-      vfx.spawnInkWhip(actor.x, actor.y, 78 + p * 8, actor.facing + side * 0.2, actor.facing + side * 2.1, 0.34);
-      vfx.field.spawnStoneDebris(actor.x, actor.y, 7, 260);
+      vfx.spawnInkWhip(actor.x, actor.y, 76 + p * 6, actor.facing + side * 0.2, actor.facing + side * 2.0, 0.32);
+      vfx.spawnShockRing(actor.x, actor.y, 115, '#ff6b57', 4, 0.26);
       const tip = actor.getBladeTip(0.75);
-      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', '#ff475c', 1.15 + p * 0.14);
+      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', '#ff6b57', 1.28);
       if (p >= 2) state.targetArenaOrbit += side * 0.16;
     } else if (cue.kind === 'cue_clone') {
+      // +2 拍分身轮唱：与二连斩（cue_aabb）100% 同一套动作语言，仅按声部变色！
       state.guideCallPulses.push({ color: cue.flashColor || '#d096ff', life: 0.34, maxLife: 0.34 });
-      // 分身轮唱起手：每个声部对应的武士依次踏步甩墨鞭 + 刀锋亮起专属冷芒！
+      const side = cue.voice % 2 === 0 ? -1 : 1;
       actor.leaveAfterimage();
-      actor.flashWhite = 0.42;
-      actor.setPose(cue.voice % 2 === 0 ? 'sidestepL' : 'sidestepR', 0.38);
-      vfx.spawnInkWhip(actor.x, actor.y, 74, actor.facing - 0.9, actor.facing + 1.2, 0.28);
+      actor.flashWhite = 0.4;
+      actor.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.4);
+      vfx.spawnInkWhip(actor.x, actor.y, 76, actor.facing + side * 0.2, actor.facing + side * 2.0, 0.3);
       vfx.spawnShockRing(actor.x, actor.y, 115, cue.flashColor, 4, 0.26);
       const tip = actor.getBladeTip(0.75);
-      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', cue.flashColor, 1.32);
-      // 玩家警觉转向刚亮刀的分身方向！
+      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', cue.flashColor, 1.28);
       state.playerLookTarget = actor;
     } else if (cue.kind === 'cue_quick') {
-      // +1 拍快刀拔刀起势：骤然沉身收鞘 + 极锐利冷冽刀锷寒芒，下一拍立斩！
+      // +1 拍快刀家族：与普通斩第3拍 100% 同一套「收鞘 + 刀锷寒芒 + 气环」视觉！
       state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.3, maxLife: 0.3 });
       actor.leaveAfterimage();
-      actor.flashWhite = 0.55;
-      actor.setPose('iaiSheath', 0.48);
+      actor.flashWhite = 0.52;
+      actor.setPose('iaiSheath', 0.52);
       const hilt = actor.getHiltPos();
       vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', cue.flashColor || '#ffd88a', 1.42);
       vfx.spawnShockRing(actor.x, actor.y, 120, cue.flashColor || '#ffd88a', 3.5, 0.26);

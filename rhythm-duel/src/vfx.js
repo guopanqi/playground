@@ -957,13 +957,15 @@ export class VFXManager {
       const attacker = actors[h.actor || 'rival'] || actors.rival;
       if (!attacker || attacker.opacity <= 0.1) continue;
 
-      // (A) 居合 / AAAB 阶段：在刀尖与玩家之间拉起一根极纤细震颤的「杀气白丝」
-      if ((h.style === 'aaab' || h.style === 'silent' || h.style === 'finale') && curBeat >= h.beat - 1.05 && curBeat < h.beat + 0.08) {
-        const u = Math.max(0, Math.min(1, (curBeat - (h.beat - 1.05)) / 1.05));
+      // (A) 居合与所有 +1 拍快刀（普通斩 / 双影快刀 / 空拍插刀）：提前 1 拍拉起震颤的「拔刀杀气丝」，视觉 100% 统一！
+      if ((h.style === 'aaab' || h.style === 'quick' || h.style === 'silent' || h.style === 'finale') && curBeat >= h.beat - 1.02 && curBeat < h.beat + 0.08) {
+        const u = Math.max(0, Math.min(1, (curBeat - (h.beat - 1.02)) / 1.02));
         const alpha = u < 0.75 ? u * 0.75 : 0.75 + (u - 0.75) * 1.0;
         ctx.save();
         ctx.globalAlpha = Math.min(0.92, alpha);
-        ctx.strokeStyle = h.style === 'finale' || h.style === 'silent' ? '#ffffff' : '#ffe3b3';
+        ctx.strokeStyle = h.actor === 'cloneL'
+          ? '#d8a6ff'
+          : (h.style === 'finale' || h.style === 'silent' ? '#ffffff' : '#ffe3b3');
         ctx.lineWidth = 1.2 + Math.pow(u, 3) * 2.6;
         ctx.setLineDash([14, 8]);
         ctx.beginPath();
