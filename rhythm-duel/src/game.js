@@ -29,6 +29,8 @@ const ui = {
   comboNum: document.getElementById('combo-num'),
   btnStartFull: document.getElementById('btn-start-full'),
   btnStartSong: document.getElementById('btn-start-song'),
+  btnOpenDebug: document.getElementById('btn-open-debug'),
+  btnDebugHud: document.getElementById('btn-debug-hud'),
   btnSkipPractice: document.getElementById('btn-skip-practice'),
   btnRestartHud: document.getElementById('btn-restart-hud'),
   btnMenuHud: document.getElementById('btn-menu-hud'),
@@ -37,6 +39,13 @@ const ui = {
   btnBackTitle: document.getElementById('btn-back-title'),
   btnSettings: document.getElementById('btn-settings'),
   settingsPopover: document.getElementById('settings-popover'),
+  debugDock: document.getElementById('debug-dock'),
+  debugDelta: document.getElementById('debug-delta'),
+  btnCloseDebug: document.getElementById('btn-close-debug'),
+  debugPatternBtns: document.getElementById('debug-pattern-btns'),
+  debugSpeedBtns: document.getElementById('debug-speed-btns'),
+  btnDbgAutoplay: document.getElementById('btn-dbg-autoplay'),
+  btnDbgBacking: document.getElementById('btn-dbg-backing'),
   offsetSlider: document.getElementById('offset-slider'),
   offsetVal: document.getElementById('offset-val'),
   chkGuideRing: document.getElementById('chk-guide-ring'),
@@ -65,6 +74,14 @@ const state = {
   songStartTime: 0,
   audioOffsetMs: 0,
   showGuideRing: true,
+
+  // 调试实验台状态
+  debugOpen: false,
+  debugLoopType: null, // null | 'AAAB' | 'AABB' | 'AA_SILENT_B' | 'CLONE_DUET' | 'CLONE_TRIO' | 'CLONE_QUAD' | 'ACT3_FULL'
+  speedScale: 1.0,
+  autoPlay: false,
+  minimalBacking: false,
+  guideCallPulses: [], // A 拍起势在底部基准环上向外扩散的预备波纹
 
   flowStage: 'practice_intro_a',
   practiceAPasses: 0,
@@ -188,12 +205,16 @@ function initTitleStage() {
 }
 initTitleStage();
 
+function getBeatDur() {
+  return BEAT_DUR / state.speedScale;
+}
+
 function getCurrentSongTime() {
   return audio.currentTime - state.songStartTime - state.audioOffsetMs / 1000;
 }
 
 function getCurrentBeat() {
-  return getCurrentSongTime() / BEAT_DUR;
+  return getCurrentSongTime() / getBeatDur();
 }
 
 function isInMainSong() {
@@ -222,17 +243,19 @@ function syncPracticeSealsUI() {
   }
 }
 
-async function startGame(skipTutorial = false) {
+async function startGame(skipTutorial = false, debugLoop = null) {
   await audio.init();
   ui.settingsPopover.classList.add('hidden');
 
   state.skipTutorial = skipTutorial;
+  state.debugLoopType = debugLoop;
   state.screen = 'playing';
-  state.songStartTime = audio.currentTime + 0.42;
+  state.songStartTime = audio.currentTime + 0.36;
 
   state.bars = [];
   state.cues = [];
   state.hits = [];
+  state.guideCallPulses = [];
   state.nextScheduleBar = 0;
   state.scheduledCueIdx = 0;
   state.visualCueIdx = 0;
@@ -245,7 +268,16 @@ async function startGame(skipTutorial = false) {
   state.songEndBeat = Infinity;
 
   const startActParam = Number(new URLSearchParams(window.location.search).get('act') || 0);
-  if (skipTutorial) {
+  if (debugLoop === 'ACT3_FULL') {
+    state.flowStage = 'debug_act3';
+    state.mainSongStartBar = 1;
+    state.mainSongSpecIdx = 16;
+    state.currentPhase = 3;
+  } else if (debugLoop) {
+    state.flowStage = 'debug_loop';
+    state.mainSongStartBar = -1;
+    state.currentPhase = (debugLoop === 'CLONE_DUET' || debugLoop === 'CLONE_TRIO' || debugLoop === 'CLONE_QUAD') ? 3 : 1;
+  } else if (skipTutorial) {
     state.flowStage = 'transition_to_song';
     state.mainSongStartBar = 1;
     state.currentPhase = startActParam === 3 ? 3 : 1;
@@ -438,7 +470,29 @@ function syncClonePresence(targetCount) {
 function generateNextBar(barIndex) {
   let barObj = null;
 
-  if (state.flowStage === 'practice_intro_a') {
+  if (state.flowStage === 'debug_loop') {
+    const t = state.debugLoopType || 'CLONE_TRIO';
+    const isClone = t === 'CLONE_DUET' || t === 'CLONE_TRIO' || t === 'CLONE_QUAD';
+    const cloneCount = t === 'CLONE_DUET' ? 1 : (isClone ? 2 : 0);
+    barObj = createBar({
+      bar: barIndex,
+      type: t,
+      phase: isClone ? 3 : 1,
+      cloneCount,
+      showTutorialHint: true,
+    });
+  } else if (state.flowStage === 'debug_act3') {
+    if (barIndex === 0) {
+      barObj = createBar({ bar: barIndex, type: 'INTRO', phase: 3, cloneCount: 1, customBanner: { pattern: '分身 · 轮唱', jp: '第三乐章准备', hint: '' } });
+    } else if (state.mainSongSpecIdx < MAIN_SONG_SPECS.length) {
+      const spec = MAIN_SONG_SPECS[state.mainSongSpecIdx++];
+      barObj = createBar({ ...spec, bar: barIndex });
+      if (state.mainSongSpecIdx === MAIN_SONG_SPECS.length) {
+        state.songEndBeat = (barIndex + 1) * 4 - 0.5;
+        state.flowStage = 'done';
+      }
+    }
+  } else if (state.flowStage === 'practice_intro_a') {
     barObj = createBar({ bar: barIndex, type: 'INTRO', phase: 0 });
     state.flowStage = 'practice_a';
   } else if (state.flowStage === 'practice_a') {
@@ -493,10 +547,11 @@ function generateNextBar(barIndex) {
 // ====== 音频精准前瞻调度 ======
 function scheduleUpcomingAudio() {
   if (state.screen !== 'playing') return;
+  const beatDur = getBeatDur();
   const lookaheadTime = audio.currentTime + 0.15;
 
   while (state.flowStage !== 'done') {
-    const barTime = state.songStartTime + state.nextScheduleBar * 4 * BEAT_DUR;
+    const barTime = state.songStartTime + state.nextScheduleBar * 4 * beatDur;
     if (barTime > lookaheadTime) break;
 
     const bar = generateNextBar(state.nextScheduleBar);
@@ -508,17 +563,18 @@ function scheduleUpcomingAudio() {
       : bar.bar;
 
     const isCloneCanonBar = bar.type === 'CLONE_DUET' || bar.type === 'CLONE_TRIO' || bar.type === 'CLONE_QUAD';
-    audio.scheduleBarBacking(barTime, BEAT_DUR, backingIndex, bar.phase, state.momentum, {
+    const effectivePhase = state.minimalBacking ? 0 : bar.phase;
+    audio.scheduleBarBacking(barTime, beatDur, backingIndex, effectivePhase, state.momentum, {
       isSilentBar: bar.isSilentBar,
       isTransitionFill: bar.isTransitionFill,
       isOutro: bar.isOutro,
-      isCloneCanonBar,
+      isCloneCanonBar: !state.minimalBacking && isCloneCanonBar,
     });
   }
 
   while (state.scheduledCueIdx < state.cues.length) {
     const cue = state.cues[state.scheduledCueIdx];
-    const cueTime = state.songStartTime + cue.beat * BEAT_DUR;
+    const cueTime = state.songStartTime + cue.beat * beatDur;
     if (cueTime > lookaheadTime) break;
 
     state.scheduledCueIdx++;
@@ -529,7 +585,7 @@ function scheduleUpcomingAudio() {
     } else if (cue.kind === 'cue_clone') {
       audio.playCueCloneVoice(cueTime, cue.voice);
     } else if (cue.kind === 'duck') {
-      audio.duckMusic(cueTime, cue.durationBeats * BEAT_DUR, 250, 0.08);
+      audio.duckMusic(cueTime, cue.durationBeats * beatDur, 250, 0.08);
     }
   }
 }
@@ -587,6 +643,7 @@ function processVisualTimeline(curBeat) {
     const actor = actors[cue.actor || 'rival'] || rival;
 
     if (cue.kind === 'cue_aaab') {
+      state.guideCallPulses.push({ color: cue.flashColor || '#ffd88a', life: 0.34, maxLife: 0.34 });
       if (cue.step === 0) {
         actor.leaveAfterimage();
         actor.setPose('stepBack', 0.55);
@@ -615,6 +672,7 @@ function processVisualTimeline(curBeat) {
         vfx.spawnShockRing(actor.x, actor.y, 130, 'rgba(255, 236, 190, 0.72)', 3, 0.26);
       }
     } else if (cue.kind === 'cue_aabb') {
+      state.guideCallPulses.push({ color: '#ff6b7d', life: 0.34, maxLife: 0.34 });
       const side = cue.step === 0 ? -1 : 1;
       actor.leaveAfterimage('rgba(10, 10, 14, 0.8)');
       actor.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.45);
@@ -627,6 +685,7 @@ function processVisualTimeline(curBeat) {
       vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', '#ff475c', 1.15 + p * 0.14);
       if (p >= 2) state.targetArenaOrbit += side * 0.16;
     } else if (cue.kind === 'cue_clone') {
+      state.guideCallPulses.push({ color: cue.flashColor || '#d096ff', life: 0.34, maxLife: 0.34 });
       // 分身轮唱起手：每个声部对应的武士依次踏步甩墨鞭 + 刀锋亮起专属冷芒！
       actor.leaveAfterimage();
       actor.flashWhite = 0.42;
@@ -846,14 +905,14 @@ function resolveHit(hit, quality) {
 function handleTap() {
   if (state.screen !== 'playing') return;
   const curBeat = getCurrentBeat();
+  const beatDur = getBeatDur();
 
-  // 优先匹配最接近当前拍的未判定击打（兼顾 0.5 拍半拍连弹！）
   let best = null;
   let bestDelta = Infinity;
   for (const h of state.hits) {
     if (h.judged) continue;
-    const deltaMs = (curBeat - h.beat) * BEAT_DUR * 1000;
-    if (Math.abs(deltaMs) <= 185 && Math.abs(deltaMs) < Math.abs(bestDelta)) {
+    const deltaMs = (curBeat - h.beat) * beatDur * 1000;
+    if (Math.abs(deltaMs) <= 190 && Math.abs(deltaMs) < Math.abs(bestDelta)) {
       best = h;
       bestDelta = deltaMs;
     }
@@ -861,8 +920,14 @@ function handleTap() {
 
   if (best) {
     const absMs = Math.abs(bestDelta);
-    if (absMs <= 84) resolveHit(best, 'perfect');
-    else if (absMs <= 172) resolveHit(best, 'good');
+    const rounded = Math.round(bestDelta);
+    if (ui.debugDelta) {
+      ui.debugDelta.textContent = absMs <= 18
+        ? `准 ${rounded >= 0 ? '+' : ''}${rounded}ms`
+        : (rounded < 0 ? `早 ${rounded}ms` : `晚 +${rounded}ms`);
+    }
+    if (absMs <= 86) resolveHit(best, 'perfect');
+    else if (absMs <= 176) resolveHit(best, 'good');
     else resolveHit(best, 'miss');
     return;
   }
@@ -872,9 +937,18 @@ function handleTap() {
 }
 
 function sweepMissedHits(curBeat) {
-  const lateBeats = 0.185 / BEAT_DUR;
+  const beatDur = getBeatDur();
+  const lateBeats = 0.19 / beatDur;
   for (const h of state.hits) {
-    if (!h.judged && curBeat > h.beat + lateBeats) {
+    if (h.judged) continue;
+    // 调试自动示范模式：精确在 0ms 完美替你接招，让你直接听和看清节奏律动！
+    if (state.autoPlay && curBeat >= h.beat) {
+      if (ui.debugDelta) ui.debugDelta.textContent = '自动 +0ms';
+      resolveHit(h, 'perfect');
+      continue;
+    }
+    if (curBeat > h.beat + lateBeats) {
+      if (ui.debugDelta) ui.debugDelta.textContent = '漏拍';
       resolveHit(h, 'miss');
     }
   }
@@ -899,17 +973,45 @@ function drawGuideRing(curBeat) {
   ctx.translate(cx, cy);
 
   if (isCanonBar) {
-    // 8 格半拍时间轴（0, 0.5, 1, 1.5 | 2, 2.5, 3, 3.5）：直观呈现二影/三影/四连轮唱的精确间隔与声部颜色！
-    const stepW = state.width < 420 ? 22 : 26;
+    // 8 格半拍时间轴 + 连续滑动光游标 + 左「听」右「斩」清晰对照！
+    const stepW = state.width < 420 ? 23 : 27;
     const curSlot = Math.floor(beatInBar * 2);
+    const leftEdge = -3.5 * stepW - 6;
+    const rightEdge = 3.5 * stepW + 6;
 
-    // 中间极细分隔竖线（左 4 格为分身轮唱起势，右 4 格为玩家连续接招）
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    // 底层轨道线
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(leftEdge, 34);
+    ctx.lineTo(rightEdge, 34);
+    ctx.stroke();
+
+    // 连续滑动的时间游标（让你一眼看清「听 → 过中线 → 斩」的准备进度！）
+    const playheadU = Math.max(0, Math.min(1, beatInBar / 4));
+    const playheadX = leftEdge + (rightEdge - leftEdge) * playheadU;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(playheadX, 24);
+    ctx.lineTo(playheadX, 44);
+    ctx.stroke();
+
+    // 中间分隔竖线 + 极简「听 / 斩」标签
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, 24);
-    ctx.lineTo(0, 44);
+    ctx.moveTo(0, 22);
+    ctx.lineTo(0, 46);
     ctx.stroke();
+
+    ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = beatInBar < 2 ? 'rgba(255, 224, 155, 0.9)' : 'rgba(255, 255, 255, 0.35)';
+    ctx.fillText('听', leftEdge * 0.5, 19);
+    ctx.fillStyle = beatInBar >= 2 ? 'rgba(130, 232, 255, 0.95)' : 'rgba(255, 255, 255, 0.35)';
+    ctx.fillText('斩', rightEdge * 0.5, 19);
 
     for (let s = 0; s < 8; s++) {
       const slotBeat = baseBeat + s * 0.5;
@@ -921,13 +1023,13 @@ function drawGuideRing(curBeat) {
 
       if (hit) {
         const col = actorColor(hit.actor);
-        const r = isNow ? 6.2 : 4.8;
+        const r = isNow ? 6.4 : 4.8;
         ctx.fillStyle = hit.judged
           ? (hit.result === 'miss' ? 'rgba(255, 70, 90, 0.45)' : '#ffffff')
           : col;
         if (isNow) {
           ctx.shadowColor = col;
-          ctx.shadowBlur = 12;
+          ctx.shadowBlur = 14;
         }
         ctx.beginPath();
         ctx.arc(x, 34, r, 0, Math.PI * 2);
@@ -941,10 +1043,10 @@ function drawGuideRing(curBeat) {
         ctx.fillText('B', x, 49);
       } else if (cue) {
         const col = actorColor(cue.actor);
-        const r = isNow ? 5.6 : 4.2;
+        const r = isNow ? 6.0 : 4.2;
         ctx.strokeStyle = col;
-        ctx.lineWidth = isNow ? 2.4 : 1.8;
-        ctx.fillStyle = isNow ? col : 'rgba(12, 12, 18, 0.6)';
+        ctx.lineWidth = isNow ? 2.6 : 1.8;
+        ctx.fillStyle = isNow ? col : 'rgba(12, 12, 18, 0.72)';
         ctx.beginPath();
         ctx.arc(x, 34, r, 0, Math.PI * 2);
         ctx.fill();
@@ -953,10 +1055,9 @@ function drawGuideRing(curBeat) {
         ctx.font = '700 9px -apple-system, BlinkMacSystemFont, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.58)';
+        ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.6)';
         ctx.fillText('A', x, 49);
       } else {
-        // 空半拍留白点（让玩家一眼看出哪里是停顿、哪里是连击！）
         ctx.fillStyle = isNow ? 'rgba(255,255,255,0.45)' : 'rgba(255, 255, 255, 0.14)';
         ctx.beginPath();
         ctx.arc(x, 34, isNow ? 2.8 : 1.8, 0, Math.PI * 2);
@@ -964,12 +1065,29 @@ function drawGuideRing(curBeat) {
       }
     }
   } else {
-    // 常规 4 拍时间轴
+    // 常规 4 拍时间轴 + 滑动游标
     const labels = curBar.type === 'AABB'
       ? ['A', 'A', 'B', 'B']
       : (curBar.type === 'AA_SILENT_B'
         ? ['A', 'A', '·', 'B']
         : (curBar.type === 'AAAB' ? ['A', 'A', 'A', 'B'] : ['·', '·', '·', '·']));
+
+    const leftX = -1.5 * 32;
+    const rightX = 1.5 * 32;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(leftX, 34);
+    ctx.lineTo(rightX, 34);
+    ctx.stroke();
+
+    const playheadX = leftX + (rightX - leftX) * Math.min(1, beatInBar / 3.99);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(playheadX, 26);
+    ctx.lineTo(playheadX, 42);
+    ctx.stroke();
 
     for (let i = 0; i < 4; i++) {
       const x = (i - 1.5) * 32;
@@ -996,6 +1114,18 @@ function drawGuideRing(curBeat) {
   ctx.beginPath();
   ctx.arc(0, 0, baseR, 0, Math.PI * 2);
   ctx.stroke();
+
+  // A 拍起势外扩波纹（视觉直觉：外扩 = 对手在报节奏「听」，内缩 = 即将落刃「按」！）
+  for (const cp of state.guideCallPulses) {
+    const u = 1 - cp.life / cp.maxLife;
+    ctx.strokeStyle = cp.color;
+    ctx.globalAlpha = (1 - u) * 0.78;
+    ctx.lineWidth = 2.4 * (1 - u * 0.5);
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR + u * 36, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 
   for (const h of state.hits) {
     if (h.judged) continue;
@@ -1094,6 +1224,10 @@ function loop(now) {
   }
 
   state.beatPulse = Math.max(0, state.beatPulse - rawDt * 4.2);
+  for (let i = state.guideCallPulses.length - 1; i >= 0; i--) {
+    state.guideCallPulses[i].life -= rawDt;
+    if (state.guideCallPulses[i].life <= 0) state.guideCallPulses.splice(i, 1);
+  }
   state.shakeMag *= Math.pow(0.0008, rawDt);
   state.camZoom += (state.targetCamZoom - state.camZoom) * Math.min(1, visDt * 6.5);
   state.camRoll += (state.targetCamRoll - state.camRoll) * Math.min(1, visDt * 4.2);
@@ -1257,8 +1391,10 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       startGame(false);
     }
+  } else if (e.code === 'KeyD') {
+    toggleDebugDock(!state.debugOpen);
   } else if (e.code === 'KeyR' && state.screen === 'playing') {
-    startGame(state.skipTutorial);
+    startGame(state.skipTutorial, state.debugLoopType);
   } else if (e.code === 'Escape') {
     if (!ui.settingsPopover.classList.contains('hidden')) {
       ui.settingsPopover.classList.add('hidden');
@@ -1275,13 +1411,94 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
-ui.btnStartFull.addEventListener('click', () => startGame(false));
-ui.btnStartSong.addEventListener('click', () => startGame(true));
-ui.btnRetry.addEventListener('click', () => startGame(false));
-ui.btnRetrySong.addEventListener('click', () => startGame(true));
-ui.btnBackTitle.addEventListener('click', showTitle);
-ui.btnRestartHud.addEventListener('click', () => startGame(state.skipTutorial));
-ui.btnMenuHud.addEventListener('click', showTitle);
+function toggleDebugDock(open) {
+  state.debugOpen = open;
+  ui.debugDock.classList.toggle('hidden', !open);
+  ui.btnDebugHud.classList.toggle('active', open);
+}
+
+function syncDebugButtons() {
+  ui.debugPatternBtns.querySelectorAll('.dbg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.loop === (state.debugLoopType || 'CLONE_TRIO'));
+  });
+  ui.debugSpeedBtns.querySelectorAll('.dbg-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.speed) === state.speedScale);
+  });
+  ui.btnDbgAutoplay.textContent = `自动示范: ${state.autoPlay ? '开' : '关'}`;
+  ui.btnDbgAutoplay.classList.toggle('active', state.autoPlay);
+  ui.btnDbgBacking.textContent = `伴奏: ${state.minimalBacking ? '纯鼓与提示' : '全配乐'}`;
+  ui.btnDbgBacking.classList.toggle('active', state.minimalBacking);
+}
+
+ui.btnStartFull.addEventListener('click', () => {
+  toggleDebugDock(false);
+  startGame(false, null);
+});
+ui.btnStartSong.addEventListener('click', () => {
+  toggleDebugDock(false);
+  startGame(true, null);
+});
+ui.btnOpenDebug.addEventListener('click', () => {
+  toggleDebugDock(true);
+  state.debugLoopType = 'CLONE_TRIO';
+  syncDebugButtons();
+  startGame(true, 'CLONE_TRIO');
+});
+ui.btnDebugHud.addEventListener('click', () => {
+  toggleDebugDock(!state.debugOpen);
+  syncDebugButtons();
+});
+ui.btnCloseDebug.addEventListener('click', () => toggleDebugDock(false));
+
+ui.debugPatternBtns.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-loop]');
+  if (!btn) return;
+  const loopType = btn.dataset.loop;
+  state.debugLoopType = loopType;
+  syncDebugButtons();
+  startGame(true, loopType);
+});
+
+ui.debugSpeedBtns.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-speed]');
+  if (!btn) return;
+  state.speedScale = Number(btn.dataset.speed);
+  syncDebugButtons();
+  if (state.screen === 'playing') {
+    startGame(state.skipTutorial, state.debugLoopType);
+  }
+});
+
+ui.btnDbgAutoplay.addEventListener('click', () => {
+  state.autoPlay = !state.autoPlay;
+  syncDebugButtons();
+});
+
+ui.btnDbgBacking.addEventListener('click', () => {
+  state.minimalBacking = !state.minimalBacking;
+  syncDebugButtons();
+  if (state.screen === 'playing') {
+    startGame(state.skipTutorial, state.debugLoopType);
+  }
+});
+
+ui.btnRetry.addEventListener('click', () => startGame(false, null));
+ui.btnRetrySong.addEventListener('click', () => startGame(true, null));
+ui.btnBackTitle.addEventListener('click', () => {
+  toggleDebugDock(false);
+  showTitle();
+});
+ui.btnRestartHud.addEventListener('click', () => startGame(state.skipTutorial, state.debugLoopType));
+ui.btnMenuHud.addEventListener('click', () => {
+  toggleDebugDock(false);
+  showTitle();
+});
+
+// 支持 URL ?debug=1 直接打开调试实验台
+if (new URLSearchParams(window.location.search).get('debug') === '1') {
+  toggleDebugDock(true);
+  syncDebugButtons();
+}
 
 ui.btnSkipPractice.addEventListener('click', () => {
   if (state.screen !== 'playing') return;
