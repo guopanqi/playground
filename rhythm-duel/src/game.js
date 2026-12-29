@@ -1,5 +1,5 @@
 import { AudioEngine } from './audio.js';
-import { BEAT_DUR, BPM, MAIN_SONG_SPECS, PHASES, createBar } from './chart.js';
+import { BEAT_DUR, MAIN_SONG_SPECS, PHASES, createBar } from './chart.js';
 import { Duelist } from './duelists.js';
 import { VFXManager } from './vfx.js';
 
@@ -11,7 +11,6 @@ const ui = {
   hpGroup: document.getElementById('hp-group'),
   scoreBlock: document.getElementById('score-block'),
   practiceSeals: document.getElementById('practice-seals'),
-  practiceLabel: document.getElementById('practice-label'),
   sealPip0: document.getElementById('seal-pip-0'),
   sealPip1: document.getElementById('seal-pip-1'),
   progressBar: document.getElementById('progress-bar'),
@@ -20,7 +19,6 @@ const ui = {
   resultScreen: document.getElementById('result-screen'),
   actNum: document.getElementById('act-num'),
   actTitle: document.getElementById('act-title'),
-  actSub: document.getElementById('act-sub'),
   playerHp: document.getElementById('player-hp'),
   rivalHp: document.getElementById('rival-hp'),
   phraseBanner: document.getElementById('phrase-banner'),
@@ -29,11 +27,9 @@ const ui = {
   phraseHint: document.getElementById('phrase-hint'),
   comboWrap: document.getElementById('combo-wrap'),
   comboNum: document.getElementById('combo-num'),
-  momentumFill: document.getElementById('momentum-fill'),
   btnStartFull: document.getElementById('btn-start-full'),
   btnStartSong: document.getElementById('btn-start-song'),
   btnSkipPractice: document.getElementById('btn-skip-practice'),
-  btnToggleGuide: document.getElementById('btn-toggle-guide'),
   btnRestartHud: document.getElementById('btn-restart-hud'),
   btnMenuHud: document.getElementById('btn-menu-hud'),
   btnRetry: document.getElementById('btn-retry'),
@@ -59,16 +55,18 @@ const audio = new AudioEngine();
 const vfx = new VFXManager();
 const player = new Duelist('player');
 const rival = new Duelist('rival');
+const cloneL = new Duelist('cloneL');
+const cloneR = new Duelist('cloneR');
+const actors = { rival, cloneL, cloneR };
 
 const state = {
-  screen: 'title', // 'title' | 'playing' | 'result'
+  screen: 'title',
   skipTutorial: false,
   songStartTime: 0,
   audioOffsetMs: 0,
   showGuideRing: true,
 
-  // 动态乐节流水线（支持无限循环习拍达标 -> 无缝切入正曲！）
-  flowStage: 'practice_intro_a', // 'practice_intro_a' | 'practice_a' | 'practice_intro_b' | 'practice_b' | 'transition_to_song' | 'main_song' | 'done'
+  flowStage: 'practice_intro_a',
   practiceAPasses: 0,
   practiceBPasses: 0,
   mainSongStartBar: -1,
@@ -83,8 +81,8 @@ const state = {
   visualCueIdx: 0,
   currentBarIdx: -1,
   currentPhase: 0,
+  activeCloneCount: 0,
 
-  // 正曲计分（习拍阶段不扣血、不污染正曲评价）
   playerHp: 100,
   rivalHp: 100,
   combo: 0,
@@ -94,7 +92,6 @@ const state = {
   goodCount: 0,
   missCount: 0,
 
-  // 舞台与武士身法状态
   width: window.innerWidth,
   height: window.innerHeight,
   dpr: Math.min(window.devicePixelRatio || 1, 2),
@@ -104,6 +101,9 @@ const state = {
   targetSpread: 185,
   rivalLateral: 0,
   rivalDepth: 0,
+  cloneLKick: 0,
+  cloneRKick: 0,
+  playerLookTarget: rival,
 
   camZoom: 1.08,
   targetCamZoom: 1.08,
@@ -122,6 +122,22 @@ const state = {
   titleGlintTimer: 1.4,
 };
 
+function getStageMetrics() {
+  const isNarrow = state.width < 560;
+  const cx = state.width * 0.5;
+  const cy = isNarrow
+    ? state.height * 0.57
+    : (state.screen === 'title' ? state.height * 0.51 : state.height * 0.53);
+  const arenaR = isNarrow
+    ? Math.min(state.width * 0.44, state.height * 0.26)
+    : Math.min(state.width, state.height) * 0.36;
+  const baseSpread = isNarrow
+    ? Math.max(102, state.width * 0.28)
+    : Math.min(205, state.width * 0.19);
+  const unitScale = isNarrow ? 0.76 : 1.0;
+  return { isNarrow, cx, cy, arenaR, baseSpread, unitScale };
+}
+
 function resize() {
   state.width = window.innerWidth;
   state.height = window.innerHeight;
@@ -131,30 +147,42 @@ function resize() {
   canvas.style.width = `${state.width}px`;
   canvas.style.height = `${state.height}px`;
   ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+  const { unitScale } = getStageMetrics();
+  player.scale = unitScale;
+  rival.scale = unitScale;
+  cloneL.scale = unitScale;
+  cloneR.scale = unitScale;
 }
 
 window.addEventListener('resize', resize);
 resize();
 
-// 开屏极具张力的拔刀对峙舞台（无卡片遮挡，双武士居中静默对望、刀锋偶闪寒芒！）
 function initTitleStage() {
-  const cx = state.width * 0.5;
-  const cy = state.height * 0.51;
-  const arenaR = Math.min(state.width, state.height) * 0.37;
+  const { cx, cy, arenaR, baseSpread } = getStageMetrics();
   state.currentPhase = 2;
+  state.activeCloneCount = 0;
   state.arenaOrbit = -0.12;
   state.targetArenaOrbit = -0.12;
-  state.duelistSpread = Math.min(210, state.width * 0.2);
-  state.targetSpread = state.duelistSpread;
-  state.camZoom = 1.08;
-  state.targetCamZoom = 1.08;
+  state.duelistSpread = baseSpread;
+  state.targetSpread = baseSpread;
+  state.camZoom = 1.05;
+  state.targetCamZoom = 1.05;
   state.camRoll = 0;
   state.targetCamRoll = 0;
   state.rivalDepth = 0;
   state.rivalLateral = 0;
+  state.playerLookTarget = rival;
+
   vfx.reset(cx, cy, arenaR);
-  player.snapTo(cx - state.duelistSpread, cy + 16);
-  rival.snapTo(cx + state.duelistSpread, cy - 16);
+  player.snapTo(cx - state.duelistSpread, cy + 14);
+  rival.snapTo(cx + state.duelistSpread, cy - 14);
+  cloneL.snapTo(rival.x, rival.y);
+  cloneR.snapTo(rival.x, rival.y);
+  cloneL.opacity = 0;
+  cloneL.targetOpacity = 0;
+  cloneR.opacity = 0;
+  cloneR.targetOpacity = 0;
   player.pose = 'idle';
   rival.pose = 'iaiSheath';
 }
@@ -186,11 +214,9 @@ function syncPracticeSealsUI() {
   ui.progressBar.classList.toggle('hidden', !showBattleHud);
 
   if (inPracticeA) {
-    ui.practiceLabel.textContent = `第一式 · 居合（完成 ${state.practiceAPasses} / 2）`;
     ui.sealPip0.classList.toggle('done', state.practiceAPasses >= 1);
     ui.sealPip1.classList.toggle('done', state.practiceAPasses >= 2);
   } else if (inPracticeB) {
-    ui.practiceLabel.textContent = `第二式 · 影步双斩（完成 ${state.practiceBPasses} / 2）`;
     ui.sealPip0.classList.toggle('done', state.practiceBPasses >= 1);
     ui.sealPip1.classList.toggle('done', state.practiceBPasses >= 2);
   }
@@ -211,16 +237,18 @@ async function startGame(skipTutorial = false) {
   state.scheduledCueIdx = 0;
   state.visualCueIdx = 0;
   state.currentBarIdx = -1;
+  state.activeCloneCount = 0;
 
   state.practiceAPasses = 0;
   state.practiceBPasses = 0;
   state.mainSongSpecIdx = 0;
   state.songEndBeat = Infinity;
 
+  const startActParam = Number(new URLSearchParams(window.location.search).get('act') || 0);
   if (skipTutorial) {
     state.flowStage = 'transition_to_song';
     state.mainSongStartBar = 1;
-    state.currentPhase = 1;
+    state.currentPhase = startActParam === 3 ? 3 : 1;
   } else {
     state.flowStage = 'practice_intro_a';
     state.mainSongStartBar = -1;
@@ -239,34 +267,40 @@ async function startGame(skipTutorial = false) {
   state.shakeMag = 0;
   state.lastBeatInt = -1;
 
+  const { cx, cy, arenaR, baseSpread } = getStageMetrics();
   state.arenaOrbit = -0.18;
   state.targetArenaOrbit = -0.18;
-  state.duelistSpread = Math.min(205, state.width * 0.19);
-  state.targetSpread = state.duelistSpread;
+  state.duelistSpread = baseSpread;
+  state.targetSpread = baseSpread;
   state.rivalLateral = 0;
   state.rivalDepth = 0;
-  state.camZoom = 1.04;
+  state.cloneLKick = 0;
+  state.cloneRKick = 0;
+  state.playerLookTarget = rival;
+  state.camZoom = 1.03;
   state.targetCamZoom = 1.0;
   state.camRoll = 0;
   state.targetCamRoll = 0;
 
-  const cx = state.width * 0.5;
-  const cy = state.height * 0.53;
-  const arenaR = Math.min(state.width, state.height) * 0.36;
   vfx.reset(cx, cy, arenaR);
-  player.snapTo(cx - state.duelistSpread, cy + 16);
-  rival.snapTo(cx + state.duelistSpread, cy - 16);
+  player.snapTo(cx - state.duelistSpread, cy + 14);
+  rival.snapTo(cx + state.duelistSpread, cy - 14);
+  cloneL.snapTo(rival.x, rival.y);
+  cloneR.snapTo(rival.x, rival.y);
+  cloneL.opacity = 0;
+  cloneL.targetOpacity = 0;
+  cloneR.opacity = 0;
+  cloneR.targetOpacity = 0;
   player.pose = 'idle';
   rival.pose = 'idle';
 
-  updatePhaseUI(state.currentPhase, !skipTutorial);
+  updatePhaseUI(state.currentPhase, false);
   updateCombatUI();
   syncPracticeSealsUI();
 
   ui.titleScreen.classList.add('hidden');
   ui.resultScreen.classList.add('hidden');
   ui.hud.classList.remove('hidden');
-  syncGuideButton();
 }
 
 function showTitle() {
@@ -289,29 +323,29 @@ function finishSong() {
 
   let rank = 'C';
   let title = '初闻剑律';
-  let sub = '再听一遍居合（AAAB）与影步双斩（AABB）的节拍，下一局会顺手得多。';
+  let sub = '分身轮唱的半拍律动其实非常工整，听准三声阶梯再试一局！';
   let stamp = '修';
 
   if (acc >= 96 && state.missCount === 0) {
-    rank = '極';
-    title = '剑心无双';
-    sub = '旋转石阵与漫天花雨之间，每一刀皆合天拍！';
-    stamp = '極';
+    rank = '极';
+    title = '万影归真';
+    sub = '绯月落樱、三影轮唱之下寸心不乱，已臻剑道化境！';
+    stamp = '极';
   } else if (acc >= 88) {
     rank = 'S';
     title = '一闪破阵';
-    sub = '刀锋寒芒未落而心已至，已得听刃真意。';
-    stamp = '斬';
+    sub = '群影合击如听多重唱，每一刀皆落于天拍之上。';
+    stamp = '斩';
   } else if (acc >= 75) {
     rank = 'A';
     title = '心手相应';
-    sub = '渐入佳境！可以关掉底部节拍环，纯靠鼓点与对手身法接招。';
+    sub = '渐入佳境！试着关掉底部节拍环，纯靠轮唱声部连弹分身。';
     stamp = '合';
   } else if (acc >= 60) {
     rank = 'B';
     title = '渐明节拍';
-    sub = '前半段很稳，石阵旋动后盯紧刀锷寒芒与突进节奏。';
-    stamp = '進';
+    sub = '单挑已极稳健，终章分身轮唱只需紧跟半拍阶梯即可迎刃而解。';
+    stamp = '进';
   }
 
   ui.resultStamp.textContent = stamp;
@@ -332,12 +366,10 @@ function updatePhaseUI(phaseId, showBigBanner = false) {
   const info = PHASES.find((p) => p.id === phaseId) || PHASES[0];
   ui.actNum.textContent = info.num;
   ui.actTitle.textContent = info.title;
-  ui.actSub.textContent = info.sub;
 
-  if (showBigBanner) {
+  if (showBigBanner && phaseId >= 1) {
     state.phaseBannerText = `${info.num} · ${info.title}`;
-    state.phaseBannerSub = info.sub;
-    state.phaseBannerFade = 2.3;
+    state.phaseBannerFade = 1.9;
   }
 }
 
@@ -346,7 +378,6 @@ function updateCombatUI() {
   ui.rivalHp.style.width = `${Math.max(0, state.rivalHp)}%`;
   ui.comboNum.textContent = String(state.combo);
   ui.comboWrap.classList.toggle('active', state.combo >= 2);
-  ui.momentumFill.style.width = `${Math.round(state.momentum * 100)}%`;
 }
 
 function showPhraseBanner(pattern, jp, hint, duration = 2.0) {
@@ -361,7 +392,49 @@ function showPhraseBanner(pattern, jp, hint, duration = 2.0) {
   state.bannerTimer = duration;
 }
 
-// ====== 动态按需生成下一小节（节奏天国式达标推进，音乐节拍丝滑不断拍！） ======
+// 召唤/合体分身时的水墨落樱浪漫爆发！
+function syncClonePresence(targetCount) {
+  if (targetCount === state.activeCloneCount) return;
+  const prev = state.activeCloneCount;
+  state.activeCloneCount = targetCount;
+
+  if (targetCount >= 1 && prev < 1) {
+    cloneL.snapTo(rival.x, rival.y);
+    cloneL.targetOpacity = 0.92;
+    vfx.spawnInkPool(rival.x, rival.y, 150, 0.95);
+    vfx.spawnShockRing(rival.x, rival.y, 260, 'rgba(198, 132, 255, 0.8)', 8, 0.45);
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2;
+      vfx.field.spawnPetal(rival.x, rival.y, Math.cos(a) * (160 + Math.random() * 340), Math.sin(a) * (160 + Math.random() * 340), 'sakura');
+    }
+    vfx.spawnCalligraphy(rival.x, rival.y - 68, '影 分 身', '#e0b8ff', 1.15);
+  }
+  if (targetCount >= 2 && prev < 2) {
+    cloneR.snapTo(rival.x, rival.y);
+    cloneR.targetOpacity = 0.92;
+    vfx.spawnInkPool(rival.x, rival.y, 175, 1.0);
+    vfx.spawnShockRing(rival.x, rival.y, 320, 'rgba(160, 232, 255, 0.85)', 8, 0.48);
+    for (let i = 0; i < 32; i++) {
+      const a = Math.random() * Math.PI * 2;
+      vfx.field.spawnPetal(rival.x, rival.y, Math.cos(a) * (180 + Math.random() * 380), Math.sin(a) * (180 + Math.random() * 380), i % 2 ? 'red_lily' : 'sakura');
+    }
+    vfx.spawnCalligraphy(state.width * 0.5, state.height * 0.36, '三 影 轮 唱', '#ffffff', 1.22);
+  }
+  if (targetCount === 0 && prev > 0) {
+    // 终结技前分身化作樱花雨回归本体！
+    [cloneL, cloneR].forEach((cl) => {
+      if (cl.opacity > 0.1) {
+        for (let i = 0; i < 20; i++) {
+          const a = Math.random() * Math.PI * 2;
+          vfx.field.spawnPetal(cl.x, cl.y, (rival.x - cl.x) * 1.4 + Math.cos(a) * 120, (rival.y - cl.y) * 1.4 + Math.sin(a) * 120, 'white_lily');
+        }
+      }
+      cl.targetOpacity = 0;
+    });
+  }
+}
+
+// ====== 动态按需生成下一小节 ======
 function generateNextBar(barIndex) {
   let barObj = null;
 
@@ -394,8 +467,9 @@ function generateNextBar(barIndex) {
       phase: 0,
       isTransitionFill: true,
     });
+    const startActParam = Number(new URLSearchParams(window.location.search).get('act') || 0);
     state.mainSongStartBar = barIndex + 1;
-    state.mainSongSpecIdx = 0;
+    state.mainSongSpecIdx = startActParam === 3 ? 16 : 0;
     state.flowStage = 'main_song';
   } else if (state.flowStage === 'main_song') {
     if (state.mainSongSpecIdx < MAIN_SONG_SPECS.length) {
@@ -416,7 +490,7 @@ function generateNextBar(barIndex) {
   return barObj;
 }
 
-// ====== 音频精准前瞻调度（Lookahead 150ms） ======
+// ====== 音频精准前瞻调度 ======
 function scheduleUpcomingAudio() {
   if (state.screen !== 'playing') return;
   const lookaheadTime = audio.currentTime + 0.15;
@@ -433,10 +507,12 @@ function scheduleUpcomingAudio() {
       ? Math.max(0, bar.bar - state.mainSongStartBar)
       : bar.bar;
 
+    const isCloneCanonBar = bar.type === 'CLONE_DUET' || bar.type === 'CLONE_TRIO' || bar.type === 'CLONE_QUAD';
     audio.scheduleBarBacking(barTime, BEAT_DUR, backingIndex, bar.phase, state.momentum, {
       isSilentBar: bar.isSilentBar,
       isTransitionFill: bar.isTransitionFill,
       isOutro: bar.isOutro,
+      isCloneCanonBar,
     });
   }
 
@@ -450,6 +526,8 @@ function scheduleUpcomingAudio() {
       audio.playCueAAAB(cueTime, cue.step, cue.isSilentPrep);
     } else if (cue.kind === 'cue_aabb') {
       audio.playCueAABB(cueTime, cue.step);
+    } else if (cue.kind === 'cue_clone') {
+      audio.playCueCloneVoice(cueTime, cue.voice);
     } else if (cue.kind === 'duck') {
       audio.duckMusic(cueTime, cue.durationBeats * BEAT_DUR, 250, 0.08);
     }
@@ -468,103 +546,105 @@ function processVisualTimeline(curBeat) {
 
     if (bar.phase !== state.currentPhase) {
       updatePhaseUI(bar.phase, true);
-      vfx.spawnShockRing(cx, cy, 420, 'rgba(255, 255, 255, 0.65)', 10, 0.55);
+      vfx.spawnShockRing(cx, cy, 420, 'rgba(255, 224, 210, 0.72)', 10, 0.55);
       vfx.field.spawnStoneDebris(cx, cy, 24, 520);
       vfx.addArenaSpin(1.6);
       state.camZoom = 1.1;
     }
 
+    syncClonePresence(bar.cloneCount || 0);
     syncPracticeSealsUI();
 
     if (bar.banner.jp && (bar.phase === 0 || bar.isTransitionFill || bar.isFinale || bar.banner.hint)) {
-      showPhraseBanner(bar.banner.pattern, bar.banner.jp, bar.banner.hint, 2.05);
+      showPhraseBanner(bar.banner.pattern, bar.banner.jp, bar.banner.hint, 2.1);
     }
 
+    const { baseSpread } = getStageMetrics();
     if (bar.phase === 0) {
       state.targetCamZoom = 1.0;
       state.targetCamRoll = 0;
-      state.targetSpread = Math.min(195, state.width * 0.19);
+      state.targetSpread = baseSpread;
     } else if (bar.phase === 1) {
-      state.targetCamZoom = bar.isSilentBar ? 1.08 : 1.02;
+      state.targetCamZoom = bar.isSilentBar ? 1.07 : 1.02;
       state.targetCamRoll = 0;
-      state.targetSpread = Math.min(205, state.width * 0.2);
+      state.targetSpread = baseSpread * 1.04;
     } else if (bar.phase === 2) {
       state.targetArenaOrbit += (barIdx % 2 === 0 ? 0.45 : -0.38);
-      state.targetCamZoom = bar.isSilentBar ? 1.14 : 1.06;
+      state.targetCamZoom = bar.isSilentBar ? 1.13 : 1.05;
       state.targetCamRoll = (barIdx % 2 === 0 ? 0.04 : -0.04);
-      state.targetSpread = Math.min(215, state.width * 0.21);
+      state.targetSpread = baseSpread * 1.06;
     } else {
-      state.targetArenaOrbit += (barIdx % 2 === 0 ? 0.72 : -0.62);
-      state.targetCamZoom = bar.isFinale ? 1.2 : (bar.isSilentBar ? 1.15 : 1.09);
-      state.targetCamRoll = (barIdx % 2 === 0 ? 0.068 : -0.068);
-      state.targetSpread = Math.min(220, state.width * 0.21);
+      state.targetArenaOrbit += (barIdx % 2 === 0 ? 0.65 : -0.58);
+      state.targetCamZoom = bar.isFinale ? 1.2 : (bar.cloneCount >= 2 ? 1.0 : 1.06);
+      state.targetCamRoll = (barIdx % 2 === 0 ? 0.055 : -0.055);
+      state.targetSpread = bar.cloneCount >= 1 ? baseSpread * 1.14 : baseSpread * 1.05;
     }
   }
 
   while (state.visualCueIdx < state.cues.length && curBeat >= state.cues[state.visualCueIdx].beat) {
     const cue = state.cues[state.visualCueIdx++];
     const p = cue.phase;
+    const actor = actors[cue.actor || 'rival'] || rival;
 
     if (cue.kind === 'cue_aaab') {
       if (cue.step === 0) {
-        rival.leaveAfterimage();
-        rival.setPose('stepBack', 0.55);
+        actor.leaveAfterimage();
+        actor.setPose('stepBack', 0.55);
         state.rivalDepth = 38;
         state.rivalLateral = 0;
-        vfx.spawnShockRing(rival.x, rival.y, 90, 'rgba(220, 215, 208, 0.55)', 4, 0.28);
-        vfx.field.spawnStoneDebris(rival.x, rival.y, 8, 280);
+        vfx.spawnShockRing(actor.x, actor.y, 90, 'rgba(220, 215, 208, 0.55)', 4, 0.28);
+        vfx.field.spawnStoneDebris(actor.x, actor.y, 8, 280);
       } else if (cue.step === 1) {
-        rival.leaveAfterimage();
-        rival.setPose('iaiSheath', 1.5);
+        actor.leaveAfterimage();
+        actor.setPose('iaiSheath', 1.5);
         state.rivalDepth = 68;
-        vfx.spawnInkPool(rival.x, rival.y, 115 + p * 16, 0.9);
-        const hilt = rival.getHiltPos();
+        vfx.spawnInkPool(actor.x, actor.y, 115 + p * 16, 0.9);
+        const hilt = actor.getHiltPos();
         vfx.spawnBladeGleam(
           hilt.x, hilt.y,
-          rival.facing + Math.PI * 0.5,
+          actor.facing + Math.PI * 0.5,
           '#ffffff',
           cue.isSilentPrep ? '#ff4b5c' : '#ffd280',
           cue.isSilentPrep ? 1.35 : 0.95
         );
       } else {
-        rival.setPose('iaiSheath', 0.9);
-        rival.flashWhite = 0.45;
-        const hilt = rival.getHiltPos();
-        vfx.spawnBladeGleam(hilt.x, hilt.y, rival.facing + Math.PI * 0.5, '#ffffff', '#ffdf9a', 1.45 + p * 0.16);
-        vfx.spawnShockRing(rival.x, rival.y, 130, 'rgba(255, 236, 190, 0.72)', 3, 0.26);
+        actor.setPose('iaiSheath', 0.9);
+        actor.flashWhite = 0.45;
+        const hilt = actor.getHiltPos();
+        vfx.spawnBladeGleam(hilt.x, hilt.y, actor.facing + Math.PI * 0.5, '#ffffff', '#ffdf9a', 1.45 + p * 0.16);
+        vfx.spawnShockRing(actor.x, actor.y, 130, 'rgba(255, 236, 190, 0.72)', 3, 0.26);
       }
     } else if (cue.kind === 'cue_aabb') {
       const side = cue.step === 0 ? -1 : 1;
-      rival.leaveAfterimage('rgba(10, 10, 14, 0.8)');
-      rival.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.45);
+      actor.leaveAfterimage('rgba(10, 10, 14, 0.8)');
+      actor.setPose(side < 0 ? 'sidestepL' : 'sidestepR', 0.45);
       state.rivalLateral = side * (78 + p * 12);
       state.rivalDepth = 18;
 
-      vfx.spawnInkWhip(
-        rival.x, rival.y,
-        78 + p * 8,
-        rival.facing + side * 0.2,
-        rival.facing + side * 2.1,
-        0.34
-      );
-      vfx.field.spawnStoneDebris(rival.x, rival.y, 7, 260);
-
-      const tip = rival.getBladeTip(0.75);
-      vfx.spawnBladeGleam(tip.x, tip.y, rival.swordAngle, '#ffffff', '#ff475c', 1.15 + p * 0.14);
-      if (p >= 2) {
-        state.targetArenaOrbit += side * 0.16;
-      }
+      vfx.spawnInkWhip(actor.x, actor.y, 78 + p * 8, actor.facing + side * 0.2, actor.facing + side * 2.1, 0.34);
+      vfx.field.spawnStoneDebris(actor.x, actor.y, 7, 260);
+      const tip = actor.getBladeTip(0.75);
+      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', '#ff475c', 1.15 + p * 0.14);
+      if (p >= 2) state.targetArenaOrbit += side * 0.16;
+    } else if (cue.kind === 'cue_clone') {
+      // 分身轮唱起手：每个声部对应的武士依次踏步甩墨鞭 + 刀锋亮起专属冷芒！
+      actor.leaveAfterimage();
+      actor.flashWhite = 0.42;
+      actor.setPose(cue.voice % 2 === 0 ? 'sidestepL' : 'sidestepR', 0.38);
+      vfx.spawnInkWhip(actor.x, actor.y, 74, actor.facing - 0.9, actor.facing + 1.2, 0.28);
+      vfx.spawnShockRing(actor.x, actor.y, 115, cue.flashColor, 4, 0.26);
+      const tip = actor.getBladeTip(0.75);
+      vfx.spawnBladeGleam(tip.x, tip.y, actor.swordAngle, '#ffffff', cue.flashColor, 1.32);
+      // 玩家警觉转向刚亮刀的分身方向！
+      state.playerLookTarget = actor;
     }
   }
 }
 
-// 检查习拍小节是否完整达标（语句一完成2次 -> 进语句二 -> 语句二完成2次 -> 无缝进正曲！）
 function evaluatePracticeProgress(hit) {
   const bar = hit.barRef;
   if (!bar || !bar.practiceTag || bar.practiceCounted) return;
-
-  const allJudged = bar.hits.every((h) => h.judged);
-  if (!allJudged) return;
+  if (!bar.hits.every((h) => h.judged)) return;
 
   const barSuccess = bar.hits.every((h) => h.result === 'perfect' || h.result === 'good');
   bar.practiceCounted = true;
@@ -579,7 +659,7 @@ function evaluatePracticeProgress(hit) {
       if (state.practiceAPasses >= 2) {
         state.flowStage = 'practice_intro_b';
         audio.playChime(audio.currentTime + 0.05, false);
-        vfx.spawnCalligraphy(cx, cy, '一式習成！', '#f5cd79', 1.2);
+        vfx.spawnCalligraphy(cx, cy, '一式习成', '#f5cd79', 1.15);
       }
     }
   } else if (bar.practiceTag === 'B' && state.flowStage === 'practice_b') {
@@ -589,27 +669,33 @@ function evaluatePracticeProgress(hit) {
       if (state.practiceBPasses >= 2) {
         state.flowStage = 'transition_to_song';
         audio.playChime(audio.currentTime + 0.05, true);
-        vfx.spawnCalligraphy(cx, cy, '皆通 · 正曲開幕！', '#ffffff', 1.28);
+        vfx.spawnCalligraphy(cx, cy, '正曲开幕', '#ffffff', 1.22);
       }
     } else if (bar.hits.some((h) => h.result === 'perfect' || h.result === 'good')) {
-      vfx.spawnCalligraphy(cx, cy + 28, '两刀皆接方为成', '#ffb3ba', 0.82);
+      vfx.spawnCalligraphy(cx, cy + 28, '需连破两刀', '#ffb3ba', 0.8);
     }
   }
 }
 
-// ====== 玩家接招判定 ======
+// ====== 玩家接招判定（支持迎击本体及左右分身的多向连弹！） ======
 function resolveHit(hit, quality) {
   hit.judged = true;
   hit.result = quality;
-  const cx = (player.x + rival.x) * 0.5;
-  const cy = (player.y + rival.y) * 0.5;
+  const attacker = actors[hit.actor || 'rival'] || rival;
+  const cx = (player.x + attacker.x) * 0.5;
+  const cy = (player.y + attacker.y) * 0.5;
   const arenaCx = state.width * 0.5;
   const arenaCy = state.height * 0.53;
   const phase = hit.phase;
   const isPracticeHit = Boolean(hit.practiceTag);
 
-  state.rivalDepth = 52;
-  state.rivalLateral = (hit.slashDir || 1) * 32;
+  state.playerLookTarget = attacker;
+  if (hit.actor === 'cloneL') state.cloneLKick = 72;
+  else if (hit.actor === 'cloneR') state.cloneRKick = 72;
+  else {
+    state.rivalDepth = 52;
+    state.rivalLateral = (hit.slashDir || 1) * 32;
+  }
 
   if (quality === 'perfect' || quality === 'good') {
     const isPerfect = quality === 'perfect';
@@ -620,59 +706,66 @@ function resolveHit(hit, quality) {
       state.combo++;
       state.maxCombo = Math.max(state.maxCombo, state.combo);
       state.momentum = Math.min(1, state.momentum + (isPerfect ? 0.1 : 0.04));
-      const dmg = hit.isFinale ? 100 : (hit.style === 'silent' ? 5.5 : 2.6);
+      const dmg = hit.isFinale ? 100 : (hit.style === 'silent' ? 5 : 2.1);
       state.rivalHp = Math.max(0, state.rivalHp - dmg);
     }
 
-    audio.playParry(quality, hit.style);
+    audio.playParry(quality, hit.style === 'clone' ? 'aabb' : hit.style);
 
+    // 玩家疾速转身面向该攻击者硬碰弹反！
+    player.facing = Math.atan2(attacker.y - player.y, attacker.x - player.x);
     player.leaveAfterimage('rgba(240, 250, 255, 0.72)');
-    rival.leaveAfterimage('rgba(12, 10, 16, 0.85)');
-    player.x = cx - Math.cos(player.facing) * 30;
-    player.y = cy - Math.sin(player.facing) * 30;
-    rival.x = cx + Math.cos(player.facing) * 30;
-    rival.y = cy + Math.sin(player.facing) * 30;
+    attacker.leaveAfterimage(hit.actor === 'cloneL' ? 'rgba(170, 90, 255, 0.75)' : 'rgba(12, 10, 16, 0.85)');
 
-    player.setPose('parry', 0.25, hit.slashDir || 1);
-    rival.setPose('slash', 0.26, -(hit.slashDir || 1));
+    attacker.x = player.x + Math.cos(player.facing) * 52;
+    attacker.y = player.y + Math.sin(player.facing) * 52;
+    player.setPose('parry', 0.2, hit.slashDir || 1);
+    attacker.setPose('slash', 0.22, -(hit.slashDir || 1));
     player.flashWhite = isPerfect ? 1.0 : 0.45;
-    rival.flashWhite = isPerfect ? 0.85 : 0.35;
+    attacker.flashWhite = isPerfect ? 0.9 : 0.4;
 
-    const orbitKick = (phase >= 3 ? 0.42 : (phase === 2 ? 0.28 : 0.14)) * (hit.slashDir >= 0 ? 1 : -1);
+    const orbitKick = (phase >= 3 ? 0.36 : (phase === 2 ? 0.28 : 0.14)) * (hit.slashDir >= 0 ? 1 : -1);
     state.targetArenaOrbit += orbitKick;
     vfx.addArenaSpin(isPerfect ? (0.85 + phase * 0.45) : 0.35);
 
-    const clashAngle = Math.atan2(rival.y - player.y, rival.x - player.x);
+    const clashAngle = player.facing;
     const sweepAngle = clashAngle + (hit.slashDir || 1) * 0.4;
     const isHeavy = hit.style === 'silent' || hit.style === 'finale' || (hit.style === 'aaab' && phase >= 1);
 
     if (isPerfect || isHeavy) {
-      vfx.spawnFloorCrack(cx, cy, arenaCx, arenaCy, isHeavy ? 1.25 : 0.85);
-      vfx.field.spawnStoneDebris(cx, cy, isHeavy ? 18 : 10, isHeavy ? 520 : 360);
+      vfx.spawnFloorCrack(cx, cy, arenaCx, arenaCy, isHeavy ? 1.25 : 0.8);
+      vfx.field.spawnStoneDebris(cx, cy, isHeavy ? 18 : 9, isHeavy ? 520 : 340);
     }
-    vfx.field.spawnBladeSparks(cx, cy, clashAngle + Math.PI * 0.5, isPerfect ? 32 : 16, isPerfect ? '#ffe29c' : '#d8eeff', isHeavy ? 820 : 580);
-    vfx.field.spawnBladeSparks(cx, cy, clashAngle - Math.PI * 0.5, isPerfect ? 20 : 10, '#ffffff', 620);
 
+    const sparkCol = hit.actor === 'cloneL' ? '#e0b8ff' : (hit.actor === 'cloneR' ? '#a8f0ff' : '#ffe29c');
+    vfx.field.spawnBladeSparks(cx, cy, clashAngle + Math.PI * 0.5, isPerfect ? 30 : 14, sparkCol, isHeavy ? 820 : 580);
+    vfx.field.spawnBladeSparks(cx, cy, clashAngle - Math.PI * 0.5, isPerfect ? 18 : 8, '#ffffff', 620);
+
+    // 后期华丽浪漫樱花与彼岸花瓣雨随每次弹反盛放！
     if (phase >= 1) {
-      const petalBurst = isHeavy ? 18 : 8;
+      const petalBurst = phase >= 3 ? 22 : (isHeavy ? 16 : 8);
       for (let i = 0; i < petalBurst; i++) {
         const a = Math.random() * Math.PI * 2;
-        const sp = 180 + Math.random() * 420;
-        vfx.field.spawnPetal(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, phase >= 3 && Math.random() < 0.4 ? 'red_lily' : 'sakura');
+        const sp = 180 + Math.random() * 440;
+        const pKind = phase >= 3
+          ? (i % 3 === 0 ? 'white_lily' : (i % 3 === 1 ? 'red_lily' : 'sakura'))
+          : 'sakura';
+        vfx.field.spawnPetal(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, pKind);
       }
     }
 
     if (hit.style === 'finale') {
-      vfx.spawnCutLine(cx, cy, -0.22, 'finale', 0.82);
-      vfx.spawnCutLine(cx, cy, 0.25, 'crimson_white', 0.62);
-      vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.48, 'white');
+      // 终结一闪：满月清辉下，巨型纯白彼岸花在剑锋交汇处轰然盛开并震成漫天浪漫花雨！
+      vfx.spawnCutLine(cx, cy, -0.22, 'finale', 0.85);
+      vfx.spawnCutLine(cx, cy, 0.25, 'crimson_white', 0.65);
+      vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.52, 'white');
       vfx.spawnSlash({
-        x: cx, y: cy, radius: 140,
+        x: cx, y: cy, radius: 148,
         startAngle: sweepAngle - 2.4, endAngle: sweepAngle + 2.1,
-        color: '#ffffff', accent: '#9ee6ff', thickness: 48, life: 0.44,
+        color: '#ffffff', accent: '#ffb8d4', thickness: 50, life: 0.48,
       });
       vfx.triggerImpact(0.12, 'finale');
-      vfx.spawnCalligraphy(cx, cy - 86, isPerfect ? '剑心 · 一閃' : '一閃', '#ffffff', 1.45);
+      vfx.spawnCalligraphy(cx, cy - 86, isPerfect ? '万影归真' : '一闪', '#ffffff', 1.4);
       state.hitstop = 0.095;
       state.shakeMag = 26;
       state.camZoom = 1.3;
@@ -681,63 +774,68 @@ function resolveHit(hit, quality) {
       vfx.spawnSlash({
         x: cx, y: cy, radius: 125 + phase * 12,
         startAngle: sweepAngle - 2.1, endAngle: sweepAngle + 1.8,
-        color: '#ffffff', accent: '#ff475c', thickness: 40, life: 0.36,
+        color: '#ffffff', accent: '#ff5270', thickness: 40, life: 0.36,
       });
-      vfx.spawnShockRing(cx, cy, 340, 'rgba(255, 255, 255, 0.85)', 10, 0.42);
+      vfx.spawnShockRing(cx, cy, 340, 'rgba(255, 224, 232, 0.85)', 10, 0.42);
       if (phase >= 2 && isPerfect) {
-        vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.38, 'crimson');
+        vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.4, 'crimson');
       }
       vfx.triggerImpact(isPerfect ? 0.075 : 0.04, 'clash');
-      vfx.spawnCalligraphy(cx, cy - 72, isPerfect ? '一閃' : '格擋', isPerfect ? '#fff5cc' : '#b2e4ff', isPerfect ? 1.25 : 0.95);
+      vfx.spawnCalligraphy(cx, cy - 72, isPerfect ? '一闪' : '格挡', isPerfect ? '#fff5cc' : '#b2e4ff', isPerfect ? 1.2 : 0.92);
       state.hitstop = isPerfect ? 0.058 : 0.025;
       state.shakeMag = isPerfect ? 20 : 10;
       state.camZoom = isPerfect ? 1.18 : 1.07;
     } else {
+      const slashAccent = hit.actor === 'cloneL'
+        ? '#c77dff'
+        : (hit.actor === 'cloneR'
+          ? '#ffb3cf'
+          : (hit.style === 'aabb' || hit.style === 'clone' ? '#6be0ff' : '#ffd88a'));
+
       vfx.spawnSlash({
-        x: cx, y: cy, radius: 98 + phase * 12,
+        x: cx, y: cy, radius: 98 + phase * 14,
         startAngle: sweepAngle - 1.85, endAngle: sweepAngle + 1.55,
         color: '#ffffff',
-        accent: hit.style === 'aabb' ? '#6be0ff' : '#ffd88a',
+        accent: slashAccent,
         thickness: (isPerfect ? 32 : 22) + phase * 4,
-        life: 0.3,
+        life: 0.32,
       });
-      vfx.spawnShockRing(cx, cy, 180 + phase * 35, 'rgba(255, 255, 255, 0.72)', 6, 0.3);
+      vfx.spawnShockRing(cx, cy, 185 + phase * 38, 'rgba(255, 236, 240, 0.72)', 6, 0.32);
 
       if (isPerfect && phase >= 2) {
-        vfx.spawnCutLine(cx, cy, clashAngle + (hit.slashDir || 1) * 0.25, phase >= 3 ? 'crimson_white' : 'white', 0.26);
+        vfx.spawnCutLine(cx, cy, clashAngle + (hit.slashDir || 1) * 0.25, phase >= 3 ? 'crimson_white' : 'white', 0.24);
       }
-      if (isPerfect && phase >= 3 && hit.style === 'aaab') {
-        vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.34, 'crimson');
+      if (isPerfect && phase >= 3 && (hit.style === 'aaab' || hit.actor === 'cloneR')) {
+        vfx.spawnFlashBloom(cx, cy, Math.min(state.width, state.height) * 0.34, hit.actor === 'cloneR' ? 'white' : 'crimson');
       }
       if (isPerfect) {
-        vfx.triggerImpact(0.035 + phase * 0.01, 'clash');
+        vfx.triggerImpact(hit.style === 'clone' ? 0.026 : (0.035 + phase * 0.01), 'clash');
       }
 
-      const label = isPerfect ? (hit.style === 'aaab' ? '一閃' : '彈反') : '格擋';
+      const label = isPerfect ? (hit.style === 'clone' ? '破影' : (hit.style === 'aaab' ? '一闪' : '弹反')) : '格挡';
       vfx.spawnCalligraphy(cx, cy - 58, label, isPerfect ? '#ffffff' : '#cfe2f0', isPerfect ? (1.0 + phase * 0.05) : 0.82);
-      state.hitstop = isPerfect ? (0.028 + phase * 0.008) : 0;
-      state.shakeMag = (isPerfect ? 10 : 5) + phase * 2.5;
-      state.camZoom = state.targetCamZoom + (isPerfect ? 0.065 + phase * 0.02 : 0.025);
+      state.hitstop = isPerfect ? (hit.style === 'clone' ? 0.016 : 0.028 + phase * 0.008) : 0;
+      state.shakeMag = (isPerfect ? 9 : 4.5) + phase * 2.2;
+      state.camZoom = state.targetCamZoom + (isPerfect ? 0.055 + phase * 0.015 : 0.02);
     }
   } else {
-    // 习拍阶段失误温柔提示，不扣血、不计入正曲失误
     if (!isPracticeHit) {
       state.missCount++;
       state.combo = 0;
-      state.momentum = Math.max(0.06, state.momentum - 0.22);
-      state.playerHp = Math.max(6, state.playerHp - (hit.style === 'silent' ? 11 : 6));
+      state.momentum = Math.max(0.06, state.momentum - 0.2);
+      state.playerHp = Math.max(6, state.playerHp - (hit.style === 'silent' ? 11 : 5.5));
     }
 
     audio.playMiss();
-    rival.setPose('slash', 0.28, 1);
-    player.setPose('stagger', 0.32);
+    attacker.setPose('slash', 0.25, 1);
+    player.setPose('stagger', 0.28);
     vfx.triggerImpact(0.05, 'miss');
     vfx.spawnSlash({
       x: player.x, y: player.y, radius: 86,
       startAngle: -1.6, endAngle: 1.5,
       color: '#ffdfe3', accent: '#e62238', thickness: 28, life: 0.28,
     });
-    vfx.spawnCalligraphy(player.x, player.y - 60, isPracticeHit ? '再試' : '失勢', '#ff7082', 0.9);
+    vfx.spawnCalligraphy(player.x, player.y - 60, isPracticeHit ? '再试' : '失势', '#ff7082', 0.88);
     state.shakeMag = isPracticeHit ? 8 : 14;
   }
 
@@ -749,6 +847,7 @@ function handleTap() {
   if (state.screen !== 'playing') return;
   const curBeat = getCurrentBeat();
 
+  // 优先匹配最接近当前拍的未判定击打（兼顾 0.5 拍半拍连弹！）
   let best = null;
   let bestDelta = Infinity;
   for (const h of state.hits) {
@@ -762,7 +861,7 @@ function handleTap() {
 
   if (best) {
     const absMs = Math.abs(bestDelta);
-    if (absMs <= 82) resolveHit(best, 'perfect');
+    if (absMs <= 84) resolveHit(best, 'perfect');
     else if (absMs <= 172) resolveHit(best, 'good');
     else resolveHit(best, 'miss');
     return;
@@ -781,7 +880,7 @@ function sweepMissedHits(curBeat) {
   }
 }
 
-// 底部极简节拍环
+// 底部极简节拍环（自动适配 4 拍与分身轮唱 8 分音符半拍时间轴，精确标出每一道分身的 A 起势与 B 落刃！）
 function drawGuideRing(curBeat) {
   if (!state.showGuideRing || state.screen !== 'playing' || state.bars.length === 0) return;
   const cx = state.width * 0.5;
@@ -789,32 +888,106 @@ function drawGuideRing(curBeat) {
   const barIdx = Math.max(0, Math.min(state.bars.length - 1, Math.floor(curBeat / 4)));
   const curBar = state.bars[barIdx];
   const beatInBar = ((curBeat % 4) + 4) % 4;
+  const baseBeat = curBar.baseBeat;
 
-  const labels = curBar.type === 'AABB'
-    ? ['A', 'A', 'B', 'B']
-    : (curBar.type === 'AA_SILENT_B'
-      ? ['A', 'A', '·', 'B']
-      : (curBar.type === 'AAAB' ? ['A', 'A', 'A', 'B'] : ['·', '·', '·', '·']));
+  const isCanonBar = curBar.type === 'CLONE_DUET' || curBar.type === 'CLONE_TRIO' || curBar.type === 'CLONE_QUAD';
+  const actorColor = (actor) => (
+    actor === 'cloneL' ? '#d096ff' : (actor === 'cloneR' ? '#a8f0ff' : '#ff7b66')
+  );
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  for (let i = 0; i < 4; i++) {
-    const x = (i - 1.5) * 32;
-    const isNow = Math.floor(beatInBar) === i;
-    const isB = labels[i] === 'B';
-    ctx.fillStyle = isNow
-      ? (isB ? '#6be0ff' : '#ffd88a')
-      : (isB ? 'rgba(107, 224, 255, 0.36)' : 'rgba(255, 255, 255, 0.2)');
-    ctx.beginPath();
-    ctx.arc(x, 34, isNow ? 5.2 + state.beatPulse * 2 : (isB ? 4 : 3), 0, Math.PI * 2);
-    ctx.fill();
+  if (isCanonBar) {
+    // 8 格半拍时间轴（0, 0.5, 1, 1.5 | 2, 2.5, 3, 3.5）：直观呈现二影/三影/四连轮唱的精确间隔与声部颜色！
+    const stepW = state.width < 420 ? 22 : 26;
+    const curSlot = Math.floor(beatInBar * 2);
 
-    ctx.font = '700 10px -apple-system, BlinkMacSystemFont, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.45)';
-    ctx.fillText(labels[i], x, 48);
+    // 中间极细分隔竖线（左 4 格为分身轮唱起势，右 4 格为玩家连续接招）
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, 24);
+    ctx.lineTo(0, 44);
+    ctx.stroke();
+
+    for (let s = 0; s < 8; s++) {
+      const slotBeat = baseBeat + s * 0.5;
+      const x = (s - 3.5) * stepW + (s >= 4 ? 6 : -6);
+      const isNow = curSlot === s;
+
+      const cue = curBar.cues.find((c) => Math.abs(c.beat - slotBeat) < 0.05 && c.kind === 'cue_clone');
+      const hit = curBar.hits.find((h) => Math.abs(h.beat - slotBeat) < 0.05);
+
+      if (hit) {
+        const col = actorColor(hit.actor);
+        const r = isNow ? 6.2 : 4.8;
+        ctx.fillStyle = hit.judged
+          ? (hit.result === 'miss' ? 'rgba(255, 70, 90, 0.45)' : '#ffffff')
+          : col;
+        if (isNow) {
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 12;
+        }
+        ctx.beginPath();
+        ctx.arc(x, 34, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.font = '700 9px -apple-system, BlinkMacSystemFont, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isNow ? '#ffffff' : col;
+        ctx.fillText('B', x, 49);
+      } else if (cue) {
+        const col = actorColor(cue.actor);
+        const r = isNow ? 5.6 : 4.2;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = isNow ? 2.4 : 1.8;
+        ctx.fillStyle = isNow ? col : 'rgba(12, 12, 18, 0.6)';
+        ctx.beginPath();
+        ctx.arc(x, 34, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 9px -apple-system, BlinkMacSystemFont, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.58)';
+        ctx.fillText('A', x, 49);
+      } else {
+        // 空半拍留白点（让玩家一眼看出哪里是停顿、哪里是连击！）
+        ctx.fillStyle = isNow ? 'rgba(255,255,255,0.45)' : 'rgba(255, 255, 255, 0.14)';
+        ctx.beginPath();
+        ctx.arc(x, 34, isNow ? 2.8 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else {
+    // 常规 4 拍时间轴
+    const labels = curBar.type === 'AABB'
+      ? ['A', 'A', 'B', 'B']
+      : (curBar.type === 'AA_SILENT_B'
+        ? ['A', 'A', '·', 'B']
+        : (curBar.type === 'AAAB' ? ['A', 'A', 'A', 'B'] : ['·', '·', '·', '·']));
+
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * 32;
+      const isNow = Math.floor(beatInBar) === i;
+      const isB = labels[i] === 'B';
+      ctx.fillStyle = isNow
+        ? (isB ? '#6be0ff' : '#ffd88a')
+        : (isB ? 'rgba(107, 224, 255, 0.36)' : 'rgba(255, 255, 255, 0.2)');
+      ctx.beginPath();
+      ctx.arc(x, 34, isNow ? 5.2 + state.beatPulse * 2 : (isB ? 4 : 3), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isNow ? '#ffffff' : 'rgba(255,255,255,0.45)';
+      ctx.fillText(labels[i], x, 48);
+    }
   }
 
   const baseR = 21;
@@ -830,7 +1003,9 @@ function drawGuideRing(curBeat) {
     if (remain > -0.14 && remain < 1.25) {
       const r = baseR + Math.max(0, remain) * 44;
       const alpha = Math.max(0, 1 - Math.abs(remain) * 0.78);
-      ctx.strokeStyle = h.style === 'aabb' ? '#6be0ff' : '#ffd88a';
+      ctx.strokeStyle = h.actor === 'cloneL'
+        ? '#d096ff'
+        : (h.actor === 'cloneR' ? '#a8f0ff' : (h.style === 'aabb' || h.style === 'clone' ? '#6be0ff' : '#ffd88a'));
       ctx.globalAlpha = alpha * 0.9;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -851,7 +1026,7 @@ function loop(now) {
 
   let curBeat = 0;
   let isSilentMoment = false;
-  let incomingHit = null;
+  const activeLunges = {}; // actorId -> hit
 
   if (state.screen === 'playing') {
     scheduleUpcomingAudio();
@@ -873,10 +1048,13 @@ function loop(now) {
         isSilentMoment = Boolean(curBar && curBar.isSilentBar && beatInBar >= 1.2 && beatInBar < 2.9);
       }
 
+      // 分身轮唱时支持多个分身按半拍节奏相继贴地冲杀！
       for (const h of state.hits) {
-        if (!h.judged && curBeat >= h.beat - 0.44 && curBeat <= h.beat + 0.08) {
-          incomingHit = h;
-          break;
+        if (h.judged) continue;
+        const lead = h.style === 'clone' ? 0.38 : 0.44;
+        if (curBeat >= h.beat - lead && curBeat <= h.beat + 0.08) {
+          const id = h.actor || 'rival';
+          if (!activeLunges[id]) activeLunges[id] = h;
         }
       }
 
@@ -892,7 +1070,6 @@ function loop(now) {
       }
     }
   } else if (state.screen === 'title') {
-    // 开屏肃杀呼吸与偶发刀锋寒芒，拉满对决张力！
     state.beatPulse = Math.max(0, Math.sin(state.elapsed * 1.9) * 0.28);
     state.titleGlintTimer -= rawDt;
     if (state.titleGlintTimer <= 0) {
@@ -906,9 +1083,7 @@ function loop(now) {
         onRival ? '#ff4b5c' : '#6be0ff',
         1.2
       );
-      if (onRival) {
-        vfx.spawnInkPool(rival.x, rival.y, 88, 1.1);
-      }
+      if (onRival) vfx.spawnInkPool(rival.x, rival.y, 88, 1.1);
     }
   }
 
@@ -926,6 +1101,8 @@ function loop(now) {
   state.duelistSpread += (state.targetSpread - state.duelistSpread) * Math.min(1, visDt * 4.8);
   state.rivalLateral *= Math.pow(0.04, visDt);
   state.rivalDepth *= Math.pow(0.06, visDt);
+  state.cloneLKick *= Math.pow(0.04, visDt);
+  state.cloneRKick *= Math.pow(0.04, visDt);
 
   if (state.bannerTimer > 0) {
     state.bannerTimer -= rawDt;
@@ -935,13 +1112,11 @@ function loop(now) {
     state.phaseBannerFade = Math.max(0, state.phaseBannerFade - rawDt);
   }
 
-  const cx = state.width * 0.5;
-  const cy = state.screen === 'title' ? state.height * 0.51 : state.height * 0.53;
-  const arenaR = Math.min(state.width, state.height) * 0.36;
+  const { isNarrow, cx, cy, arenaR } = getStageMetrics();
   const phase = state.currentPhase;
 
   const instability = state.screen === 'playing'
-    ? (phase === 0 ? 0 : (phase === 1 ? 0.2 : (phase === 2 ? 0.58 : 0.95))) * (isSilentMoment ? 0.12 : 1)
+    ? (phase === 0 ? 0 : (phase === 1 ? 0.2 : (phase === 2 ? 0.58 : 0.92))) * (isSilentMoment ? 0.12 : 1)
     : 0.08;
 
   const liveRoll = state.camRoll + Math.sin(state.elapsed * 1.8) * 0.036 * instability;
@@ -950,49 +1125,67 @@ function loop(now) {
   const driftY = Math.cos(state.elapsed * 1.65) * 10 * instability;
 
   const continuousOrbit = state.screen === 'playing' && phase >= 2
-    ? state.elapsed * (phase >= 3 ? 0.36 : 0.16)
+    ? state.elapsed * (phase >= 3 ? 0.34 : 0.16)
     : 0;
   const orbitAngle = state.arenaOrbit + continuousOrbit + Math.sin(state.elapsed * 0.55) * 0.05;
   const cosO = Math.cos(orbitAngle);
   const sinO = Math.sin(orbitAngle);
 
-  const pBaseX = cx - cosO * state.duelistSpread;
-  const pBaseY = cy - sinO * state.duelistSpread * 0.64;
-  const rBaseX = cx + cosO * state.duelistSpread;
-  const rBaseY = cy + sinO * state.duelistSpread * 0.64;
+  // 分身出现时玩家稳坐圆阵中心附近，三道敌人呈三角包围之势（极像武侠电影孤身战群影！）
+  const inSurround = state.screen === 'playing' && state.activeCloneCount >= 1;
+  const pBaseX = inSurround ? cx - cosO * 36 : cx - cosO * state.duelistSpread;
+  const pBaseY = inSurround ? cy - sinO * 24 : cy - sinO * state.duelistSpread * 0.64;
+
+  const surroundR = isNarrow ? Math.max(120, state.width * 0.33) : Math.min(238, state.width * 0.24);
+  const rBaseX = inSurround ? cx + cosO * surroundR : cx + cosO * state.duelistSpread;
+  const rBaseY = inSurround ? cy + sinO * surroundR * 0.72 : cy + sinO * state.duelistSpread * 0.64;
+
+  const angL = orbitAngle + 2.15;
+  const angR = orbitAngle - 2.15;
+  const cLBaseX = cx + Math.cos(angL) * (surroundR + state.cloneLKick);
+  const cLBaseY = cy + Math.sin(angL) * (surroundR + state.cloneLKick) * 0.72;
+  const cRBaseX = cx + Math.cos(angR) * (surroundR + state.cloneRKick);
+  const cRBaseY = cy + Math.sin(angR) * (surroundR + state.cloneRKick) * 0.72;
 
   player.targetX = pBaseX;
   player.targetY = pBaseY;
 
-  let rivalMoveSpeed = 14;
-  if (incomingHit) {
-    const p = Math.max(0, Math.min(1, (curBeat - (incomingHit.beat - 0.44)) / 0.44));
-    const dash = Math.pow(p, 1.8);
-    const dx = pBaseX - rBaseX;
-    const dy = pBaseY - rBaseY;
-    const dist = Math.hypot(dx, dy) || 1;
-    const stopX = pBaseX - (dx / dist) * 54;
-    const stopY = pBaseY - (dy / dist) * 54;
-    const perpX = -dy / dist;
-    const perpY = dx / dist;
-    const curve = (incomingHit.slashDir || 0) * Math.sin(p * Math.PI) * 58;
-
-    rival.targetX = rBaseX + (stopX - rBaseX) * dash + perpX * curve;
-    rival.targetY = rBaseY + (stopY - rBaseY) * dash + perpY * curve;
-    rivalMoveSpeed = 30;
-    if (rival.pose !== 'lunge') {
-      rival.setPose('lunge', 0.32);
+  const applyLungeOrIdle = (unit, id, baseX, baseY, extraX = 0, extraY = 0) => {
+    const h = activeLunges[id];
+    if (h) {
+      const lead = h.style === 'clone' ? 0.38 : 0.44;
+      const p = Math.max(0, Math.min(1, (curBeat - (h.beat - lead)) / lead));
+      const dash = Math.pow(p, 1.8);
+      const dx = pBaseX - baseX;
+      const dy = pBaseY - baseY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const stopX = pBaseX - (dx / dist) * 54;
+      const stopY = pBaseY - (dy / dist) * 54;
+      const perpX = -dy / dist;
+      const perpY = dx / dist;
+      const curve = (h.slashDir || 0) * Math.sin(p * Math.PI) * 48;
+      unit.targetX = baseX + (stopX - baseX) * dash + perpX * curve;
+      unit.targetY = baseY + (stopY - baseY) * dash + perpY * curve;
+      if (unit.pose !== 'lunge') unit.setPose('lunge', 0.28);
+      return 32;
     }
-  } else {
-    const perpX = -sinO;
-    const perpY = cosO * 0.64;
-    rival.targetX = rBaseX + cosO * state.rivalDepth + perpX * state.rivalLateral;
-    rival.targetY = rBaseY + sinO * state.rivalDepth * 0.64 + perpY * state.rivalLateral;
-  }
+    unit.targetX = baseX + extraX;
+    unit.targetY = baseY + extraY;
+    return 14;
+  };
 
-  const windLevel = state.screen === 'title' ? 0.95 : (phase === 0 ? 0.25 : (phase === 1 ? 0.55 : (phase === 2 ? 0.95 : 1.45)));
-  player.update(visDt, state.elapsed, windLevel, rival, 16);
-  rival.update(visDt, state.elapsed, windLevel, player, rivalMoveSpeed);
+  const perpX = -sinO;
+  const perpY = cosO * 0.64;
+  const rivalSpd = applyLungeOrIdle(rival, 'rival', rBaseX, rBaseY, cosO * state.rivalDepth + perpX * state.rivalLateral, sinO * state.rivalDepth * 0.64 + perpY * state.rivalLateral);
+  const cloneLSpd = applyLungeOrIdle(cloneL, 'cloneL', cLBaseX, cLBaseY);
+  const cloneRSpd = applyLungeOrIdle(cloneR, 'cloneR', cRBaseX, cRBaseY);
+
+  const windLevel = state.screen === 'title' ? 0.95 : (phase === 0 ? 0.25 : (phase === 1 ? 0.55 : (phase === 2 ? 0.95 : 1.5)));
+  const lookUnit = (state.playerLookTarget && state.playerLookTarget.opacity > 0.2) ? state.playerLookTarget : rival;
+  player.update(visDt, state.elapsed, windLevel, lookUnit, 16);
+  rival.update(visDt, state.elapsed, windLevel, player, rivalSpd);
+  cloneL.update(visDt, state.elapsed, windLevel, player, cloneLSpd);
+  cloneR.update(visDt, state.elapsed, windLevel, player, cloneRSpd);
   vfx.update(visDt, cx, cy, arenaR, phase, state.beatPulse, isSilentMoment);
 
   // ====== 渲染 ======
@@ -1011,15 +1204,13 @@ function loop(now) {
   vfx.field.drawPetals(ctx);
 
   if (state.screen === 'playing') {
-    vfx.drawAttackTelegraph(ctx, state.hits, curBeat, rival, player, phase);
+    vfx.drawAttackTelegraph(ctx, state.hits, curBeat, actors, player, phase);
   }
 
-  if (player.y < rival.y) {
-    player.draw(ctx, state.beatPulse);
-    rival.draw(ctx, state.beatPulse);
-  } else {
-    rival.draw(ctx, state.beatPulse);
-    player.draw(ctx, state.beatPulse);
+  // 按 Y 轴深度排序渲染玩家 + 本体 + 双分身
+  const drawList = [player, rival, cloneL, cloneR].sort((a, b) => a.y - b.y);
+  for (const unit of drawList) {
+    unit.draw(ctx, state.beatPulse);
   }
 
   vfx.drawCombatFX(ctx);
@@ -1036,19 +1227,17 @@ function loop(now) {
   }
 
   if (state.phaseBannerFade > 0 && state.screen === 'playing') {
-    const a = Math.min(1, state.phaseBannerFade * 0.9) * Math.min(1, (2.3 - state.phaseBannerFade) * 3.5);
+    const a = Math.min(1, state.phaseBannerFade * 0.9) * Math.min(1, (1.9 - state.phaseBannerFade) * 3.8);
     ctx.save();
-    ctx.globalAlpha = a * 0.92;
+    ctx.globalAlpha = a * 0.9;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
     ctx.shadowColor = 'rgba(0,0,0,0.92)';
-    ctx.shadowBlur = 24;
-    ctx.font = '700 40px "Songti SC", "Noto Serif SC", serif';
-    ctx.fillText(state.phaseBannerText, cx, state.height * 0.28);
-    ctx.font = '400 12px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillStyle = 'rgba(244, 239, 230, 0.72)';
-    ctx.fillText(state.phaseBannerSub, cx, state.height * 0.28 + 36);
+    ctx.shadowBlur = 22;
+    const fontSize = Math.min(36, Math.max(22, Math.round(state.width * 0.055)));
+    ctx.font = `700 ${fontSize}px "Songti SC", "Noto Serif SC", serif`;
+    ctx.fillText(state.phaseBannerText, cx, state.height * 0.23);
     ctx.restore();
   }
 
@@ -1086,12 +1275,6 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
-function syncGuideButton() {
-  ui.btnToggleGuide.textContent = `节拍环: ${state.showGuideRing ? '开' : '关'}`;
-  ui.btnToggleGuide.classList.toggle('active', state.showGuideRing);
-  ui.chkGuideRing.checked = state.showGuideRing;
-}
-
 ui.btnStartFull.addEventListener('click', () => startGame(false));
 ui.btnStartSong.addEventListener('click', () => startGame(true));
 ui.btnRetry.addEventListener('click', () => startGame(false));
@@ -1104,7 +1287,7 @@ ui.btnSkipPractice.addEventListener('click', () => {
   if (state.screen !== 'playing') return;
   if (state.flowStage !== 'main_song' && state.flowStage !== 'done' && state.flowStage !== 'transition_to_song') {
     state.flowStage = 'transition_to_song';
-    vfx.spawnCalligraphy(state.width * 0.5, state.height * 0.42, '直入正曲！', '#f5cd79', 1.15);
+    vfx.spawnCalligraphy(state.width * 0.5, state.height * 0.42, '直入正曲', '#f5cd79', 1.1);
     syncPracticeSealsUI();
   }
 });
@@ -1119,14 +1302,8 @@ window.addEventListener('click', () => {
   ui.settingsPopover.classList.add('hidden');
 });
 
-ui.btnToggleGuide.addEventListener('click', () => {
-  state.showGuideRing = !state.showGuideRing;
-  syncGuideButton();
-});
-
 ui.chkGuideRing.addEventListener('change', (e) => {
   state.showGuideRing = e.target.checked;
-  syncGuideButton();
 });
 
 ui.offsetSlider.addEventListener('input', (e) => {

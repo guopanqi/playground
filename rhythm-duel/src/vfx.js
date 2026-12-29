@@ -469,6 +469,8 @@ export class VFXManager {
     this.arenaSpinBoost = 0;
     this.arenaPulseGlow = 0;
     this.floatingShards = [];
+    this.fireflies = [];
+    this.moonRise = 0;
   }
 
   reset(cx, cy, arenaR) {
@@ -488,8 +490,9 @@ export class VFXManager {
     this.arenaRotInner = 0;
     this.arenaSpinBoost = 0;
     this.arenaPulseGlow = 0;
+    this.moonRise = 0;
 
-    // 外圈悬浮断裂古石块（在第二/三乐章随旋转圆阵升腾漂浮，营造不可思议的武侠奇观！）
+    // 外圈悬浮断裂古石块
     this.floatingShards = [];
     for (let i = 0; i < 16; i++) {
       this.floatingShards.push({
@@ -499,6 +502,19 @@ export class VFXManager {
         h: rand(8, 20),
         rot: rand(0, Math.PI),
         speed: rand(0.18, 0.45) * (i % 2 === 0 ? 1 : -0.7),
+      });
+    }
+
+    // 后期浪漫上升的金色萤火/烛火微光
+    this.fireflies = [];
+    for (let i = 0; i < 55; i++) {
+      this.fireflies.push({
+        nx: rand(0.05, 0.95),
+        ny: rand(0.05, 1.05),
+        vy: rand(0.018, 0.052),
+        swayPhase: rand(0, Math.PI * 2),
+        size: rand(1.8, 4.6),
+        hue: Math.random() < 0.65 ? '#ffdf9e' : '#ffb8d2',
       });
     }
   }
@@ -604,6 +620,18 @@ export class VFXManager {
       sh.rot += dt * (0.4 + phase * 0.25);
     }
 
+    const targetMoon = phase >= 3 ? 1.0 : (phase === 2 ? 0.55 : 0.0);
+    this.moonRise += (targetMoon - this.moonRise) * Math.min(1, dt * 1.4);
+
+    for (const ff of this.fireflies) {
+      ff.ny -= ff.vy * (0.6 + phase * 0.45) * dt;
+      ff.swayPhase += dt * 1.8;
+      if (ff.ny < -0.05) {
+        ff.ny = 1.05;
+        ff.nx = rand(0.05, 0.95);
+      }
+    }
+
     this.field.update(dt, cx, cy, arenaR, phase, spin);
 
     for (let i = this.slashes.length - 1; i >= 0; i--) {
@@ -655,7 +683,7 @@ export class VFXManager {
     this.impactFrame = Math.max(0, this.impactFrame - dt);
   }
 
-  // 1. 深邃东方水墨背景（随乐章从月夜石阶演变为绯红水墨风卷，绝非科幻霓虹）
+  // 1. 渐进浪漫东方夜色与升起的绯金巨月 + 萤火天灯（后期华丽浪漫感拉满，且完全位于剑客后方不挡视线！）
   drawBackdrop(ctx, width, height, cx, cy, phase, beatPulse) {
     const maxR = Math.max(width, height) * 0.85;
     const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, maxR);
@@ -668,16 +696,80 @@ export class VFXManager {
       bg.addColorStop(0.56, '#1a1821');
       bg.addColorStop(1, '#0a090f');
     } else if (phase === 2) {
-      bg.addColorStop(0, '#3e2935');
-      bg.addColorStop(0.56, '#19141f');
-      bg.addColorStop(1, '#08070d');
+      bg.addColorStop(0, '#442a3f');
+      bg.addColorStop(0.56, '#1b1424');
+      bg.addColorStop(1, '#08070e');
     } else {
-      bg.addColorStop(0, `rgba(${78 + Math.round(beatPulse * 24)}, 24, 34, 1)`);
-      bg.addColorStop(0.54, '#160d14');
-      bg.addColorStop(1, '#060508');
+      bg.addColorStop(0, `rgba(${96 + Math.round(beatPulse * 28)}, 32, 54, 1)`);
+      bg.addColorStop(0.48, '#261224');
+      bg.addColorStop(0.82, '#110a16');
+      bg.addColorStop(1, '#060509');
     }
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
+
+    // Phase 2 & 3：一轮巨大的月白/绯樱满月自石阵上空缓缓升起，洒下浪漫光晕与薄雾！
+    if (this.moonRise > 0.02) {
+      const m = this.moonRise;
+      const moonR = Math.min(width, height) * (0.24 + m * 0.12 + beatPulse * 0.015);
+      const moonY = cy - height * (0.14 - m * 0.08);
+      ctx.save();
+      ctx.globalAlpha = m * (phase >= 3 ? 0.62 : 0.34);
+
+      // 满月外晕（绯樱粉金浪漫光轮）
+      const halo = ctx.createRadialGradient(cx, moonY, moonR * 0.4, cx, moonY, moonR * 2.2);
+      if (phase >= 3) {
+        halo.addColorStop(0, 'rgba(255, 224, 210, 0.65)');
+        halo.addColorStop(0.38, 'rgba(255, 118, 152, 0.28)');
+        halo.addColorStop(0.72, 'rgba(145, 72, 168, 0.1)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        halo.addColorStop(0, 'rgba(255, 236, 214, 0.42)');
+        halo.addColorStop(0.45, 'rgba(210, 145, 185, 0.15)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, moonY, moonR * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 月盘主体
+      const disc = ctx.createRadialGradient(cx - moonR * 0.18, moonY - moonR * 0.18, moonR * 0.08, cx, moonY, moonR);
+      disc.addColorStop(0, 'rgba(255, 250, 240, 0.92)');
+      disc.addColorStop(0.65, phase >= 3 ? 'rgba(255, 198, 206, 0.68)' : 'rgba(242, 226, 216, 0.55)');
+      disc.addColorStop(1, 'rgba(255, 140, 168, 0.08)');
+      ctx.fillStyle = disc;
+      ctx.beginPath();
+      ctx.arc(cx, moonY, moonR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 月面飘过的一抹水墨流云带
+      ctx.fillStyle = 'rgba(18, 12, 24, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.sin(this.arenaRotOuter * 0.5) * 45, moonY + moonR * 0.22, moonR * 1.35, moonR * 0.16, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Phase 2 & 3：漫天缓缓升腾的金色萤火与樱粉光尘
+    if (phase >= 2) {
+      const count = phase >= 3 ? this.fireflies.length : 22;
+      ctx.save();
+      for (let i = 0; i < count; i++) {
+        const ff = this.fireflies[i];
+        const fx = ff.nx * width + Math.sin(ff.swayPhase) * 24;
+        const fy = ff.ny * height;
+        const twinkle = 0.45 + 0.55 * Math.sin(ff.swayPhase * 1.9);
+        ctx.globalAlpha = twinkle * (phase >= 3 ? 0.85 : 0.45);
+        ctx.shadowColor = ff.hue;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = ff.hue;
+        ctx.beginPath();
+        ctx.arc(fx, fy, ff.size * (0.85 + beatPulse * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // 2. Lethal Reflex 风格古石圆阵（同心石砖 + 真实龟裂 + 旋转浮石 + 水墨黑池）
@@ -858,12 +950,14 @@ export class VFXManager {
     ctx.restore();
   }
 
-  // 3. 融入场景的「刀路杀气细线 + 突刺气浪锥」（替代魔法星星！还原 GIF 00:01 & 00:04.5 的枪刃突进感）
-  drawAttackTelegraph(ctx, hits, curBeat, rival, player, phase) {
+  // 3. 融入场景的「刀路杀气细线 + 突刺气浪锥」（支持本体与左右分身同时多向扑杀！）
+  drawAttackTelegraph(ctx, hits, curBeat, actors, player, phase) {
     for (const h of hits) {
       if (h.judged) continue;
+      const attacker = actors[h.actor || 'rival'] || actors.rival;
+      if (!attacker || attacker.opacity <= 0.1) continue;
 
-      // (A) 居合 / AAAB 阶段：从第 2 拍末到 B 拍之间，在对手刀尖与玩家之间拉起一根极纤细震颤的「杀气白丝」
+      // (A) 居合 / AAAB 阶段：在刀尖与玩家之间拉起一根极纤细震颤的「杀气白丝」
       if ((h.style === 'aaab' || h.style === 'silent' || h.style === 'finale') && curBeat >= h.beat - 1.05 && curBeat < h.beat + 0.08) {
         const u = Math.max(0, Math.min(1, (curBeat - (h.beat - 1.05)) / 1.05));
         const alpha = u < 0.75 ? u * 0.75 : 0.75 + (u - 0.75) * 1.0;
@@ -873,31 +967,36 @@ export class VFXManager {
         ctx.lineWidth = 1.2 + Math.pow(u, 3) * 2.6;
         ctx.setLineDash([14, 8]);
         ctx.beginPath();
-        ctx.moveTo(rival.x, rival.y);
+        ctx.moveTo(attacker.x, attacker.y);
         ctx.lineTo(player.x, player.y);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
       }
 
-      // (B) 真正临近 B 拍（最后 0.44 拍）：对手整个人贴地突进，刀尖爆发出极具威慑力的「疾风突刺火刃锥」（致敬 GIF 00:01.0 & 00:04.5）！
-      const lead = 0.44;
+      // (B) 临近 B 拍（最后 0.42 拍）：该攻击者整个人贴地突进，刀尖爆发出「疾风突刺火刃锥」！
+      const lead = h.style === 'clone' ? 0.38 : 0.44;
       if (curBeat >= h.beat - lead && curBeat <= h.beat + 0.12) {
         const p = Math.max(0, Math.min(1, (curBeat - (h.beat - lead)) / lead));
-        const dx = player.x - rival.x;
-        const dy = player.y - rival.y;
+        const dx = player.x - attacker.x;
+        const dy = player.y - attacker.y;
         const ang = Math.atan2(dy, dx);
-        const coneLen = 68 + p * (75 + phase * 14);
-        const coneW = 14 + p * 16;
+        const coneLen = 64 + p * (72 + phase * 12);
+        const coneW = 13 + p * 15;
 
         ctx.save();
-        ctx.translate(rival.x + Math.cos(ang) * 20, rival.y + Math.sin(ang) * 20);
+        ctx.translate(attacker.x + Math.cos(ang) * 20, attacker.y + Math.sin(ang) * 20);
         ctx.rotate(ang);
 
-        // 外层灼热赤红/金橙气浪锥
+        const midCol = h.actor === 'cloneL'
+          ? 'rgba(184, 108, 255, 0.82)'
+          : (h.actor === 'cloneR'
+            ? 'rgba(145, 228, 255, 0.82)'
+            : (h.style === 'aabb' ? 'rgba(255, 92, 65, 0.78)' : 'rgba(255, 210, 125, 0.8)'));
+
         const grad = ctx.createLinearGradient(0, 0, coneLen, 0);
         grad.addColorStop(0, 'rgba(255, 65, 50, 0)');
-        grad.addColorStop(0.55, h.style === 'aabb' ? 'rgba(255, 92, 65, 0.78)' : 'rgba(255, 210, 125, 0.8)');
+        grad.addColorStop(0.55, midCol);
         grad.addColorStop(1, 'rgba(255, 255, 255, 0.96)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -907,7 +1006,6 @@ export class VFXManager {
         ctx.closePath();
         ctx.fill();
 
-        // 锋利白刃尖端
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.moveTo(coneLen * 0.25, -coneW * 0.24);
@@ -916,7 +1014,6 @@ export class VFXManager {
         ctx.closePath();
         ctx.fill();
 
-        // 破空风环
         ctx.strokeStyle = 'rgba(255, 245, 230, 0.75)';
         ctx.lineWidth = 2;
         ctx.beginPath();

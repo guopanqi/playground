@@ -1,4 +1,4 @@
-// 曲谱与动态小节工厂：支持《节奏天国》式动态达标习拍（语句A过2次 → 语句B过2次）无缝衔接三乐章正曲！
+// 曲谱与动态小节工厂：动态达标习拍 → 鸣弦 → 旋阵 → 分身轮唱（二影/三影/四连多重唱高潮！）
 
 export const BPM = 114;
 export const BEAT_DUR = 60 / BPM; // ~0.5263s
@@ -28,13 +28,12 @@ export const PHASES = [
   {
     id: 3,
     num: '叁',
-    title: '星穹 · 绚烂',
-    sub: 'MOVEMENT III · KINETIC CRESCENDO',
+    title: '分身 · 轮唱',
+    sub: 'MOVEMENT III · SHADOW CLONE CANON',
     theme: 'aurora',
   },
 ];
 
-// 将任意单小节配置展开为精准的 cues 和 hits（可供动态习拍循环与正曲共用！）
 export function createBar(spec) {
   const {
     bar,
@@ -44,7 +43,8 @@ export function createBar(spec) {
     isTransitionFill = false,
     showTutorialHint = false,
     customBanner = null,
-    practiceTag = null, // 'A' | 'B' | null
+    practiceTag = null,
+    cloneCount = 0, // 0=本体单挑, 1=双影(本体+左分身), 2=三影(本体+左+右分身)
   } = spec;
 
   const base = bar * 4;
@@ -53,27 +53,28 @@ export function createBar(spec) {
   let banner = { pattern: '', jp: '', hint: '' };
 
   if (type === 'INTRO') {
-    banner = { pattern: '1 · 2 · 3 · 4', jp: '静 听 鼓 点', hint: '先习第一式 · 居合（完成两次即可过关）' };
+    banner = { pattern: '1 · 2 · 3 · 4', jp: '静听鼓点', hint: '' };
   } else if (type === 'PRACTICE_INTRO_B') {
-    banner = { pattern: 'A · A · B · B', jp: '一式已成 · 试接双斩', hint: '前两拍影步起势，后两拍连按两下！' };
+    banner = { pattern: 'A · A · B · B', jp: '第二式 · 双斩', hint: '两拍起势 · 连按两下' };
   } else if (type === 'TRANSITION') {
-    banner = { pattern: '皆 通 · 正 曲 开 幕', jp: '鸣 弦 启 阵', hint: '正乐起，宿命对决正式开始！' };
+    banner = { pattern: '正曲开幕', jp: '鸣弦启阵', hint: '' };
   } else if (type === 'AAAB') {
     banner = {
       pattern: 'A · A · A · B',
-      jp: practiceTag ? '第一式 · 居合' : '居 合 一 闪',
-      hint: showTutorialHint ? '前三拍踏步入墨、刀锷泛寒芒 → 第四拍单按！' : '',
+      jp: practiceTag ? '第一式 · 居合' : '居合一闪',
+      hint: showTutorialHint ? '三拍起势 · 第四拍斩' : '',
     };
     cues.push(
-      { beat: base + 0, kind: 'cue_aaab', step: 0, flashColor: '#f5cd79' },
-      { beat: base + 1, kind: 'cue_aaab', step: 1, flashColor: '#f5cd79' },
-      { beat: base + 2, kind: 'cue_aaab', step: 2, flashColor: '#ffffff' },
+      { beat: base + 0, kind: 'cue_aaab', step: 0, actor: 'rival', flashColor: '#f5cd79' },
+      { beat: base + 1, kind: 'cue_aaab', step: 1, actor: 'rival', flashColor: '#f5cd79' },
+      { beat: base + 2, kind: 'cue_aaab', step: 2, actor: 'rival', flashColor: '#ffffff' },
     );
     hits.push({
       id: `${bar}-b3`,
       bar,
       beat: base + 3,
       style: 'aaab',
+      actor: 'rival',
       slashDir: bar % 2 === 0 ? 1 : -1,
       phrase: type,
       phase,
@@ -84,12 +85,12 @@ export function createBar(spec) {
   } else if (type === 'AABB') {
     banner = {
       pattern: 'A · A · B · B',
-      jp: practiceTag ? '第二式 · 影步双斩' : '影 步 双 斩',
-      hint: showTutorialHint ? '前两拍左右晃身闪芒 → 后两拍连按两下！' : '',
+      jp: practiceTag ? '第二式 · 双斩' : '影步双斩',
+      hint: showTutorialHint ? '两拍起势 · 连按两下' : '',
     };
     cues.push(
-      { beat: base + 0, kind: 'cue_aabb', step: 0, flashColor: '#ff5d73' },
-      { beat: base + 1, kind: 'cue_aabb', step: 1, flashColor: '#ff5d73' },
+      { beat: base + 0, kind: 'cue_aabb', step: 0, actor: 'rival', flashColor: '#ff5d73' },
+      { beat: base + 1, kind: 'cue_aabb', step: 1, actor: 'rival', flashColor: '#ff5d73' },
     );
     hits.push(
       {
@@ -97,6 +98,7 @@ export function createBar(spec) {
         bar,
         beat: base + 2,
         style: 'aabb',
+        actor: 'rival',
         slashDir: 1,
         phrase: type,
         phase,
@@ -109,6 +111,7 @@ export function createBar(spec) {
         bar,
         beat: base + 3,
         style: 'aabb',
+        actor: 'rival',
         slashDir: -1,
         phrase: type,
         phase,
@@ -119,12 +122,12 @@ export function createBar(spec) {
     );
   } else if (type === 'AA_SILENT_B') {
     banner = isFinale
-      ? { pattern: 'A · A · (静) · B', jp: '终 结 一 闪', hint: '天地静默 · 第四拍劈开星穹！' }
+      ? { pattern: 'A · A · (静) · B', jp: '三影归真 · 终结一闪', hint: '天地静默 · 第四拍劈碎彼岸！' }
       : { pattern: 'A · A · (静) · B', jp: '静 默 一 闪', hint: showTutorialHint ? '第三拍万籁俱寂 → 第四拍单按！' : '' };
 
     cues.push(
-      { beat: base + 0, kind: 'cue_aaab', step: 0, isSilentPrep: true, flashColor: '#f5cd79' },
-      { beat: base + 1, kind: 'cue_aaab', step: 1, isSilentPrep: true, flashColor: '#ffffff' },
+      { beat: base + 0, kind: 'cue_aaab', step: 0, actor: 'rival', isSilentPrep: true, flashColor: '#f5cd79' },
+      { beat: base + 1, kind: 'cue_aaab', step: 1, actor: 'rival', isSilentPrep: true, flashColor: '#ffffff' },
       { beat: base + 1.15, kind: 'duck', durationBeats: 1.75 },
     );
     hits.push({
@@ -132,6 +135,7 @@ export function createBar(spec) {
       bar,
       beat: base + 3,
       style: isFinale ? 'finale' : 'silent',
+      actor: 'rival',
       slashDir: 0,
       phrase: type,
       phase,
@@ -140,6 +144,59 @@ export function createBar(spec) {
       judged: false,
       result: null,
     });
+  } else if (type === 'CLONE_DUET') {
+    // 二影轮唱（本体 + 左墨影分身）：切分三连「咔 · 咔-哒」→「叮 · 叮-叮」（0, 1, 1.5 -> 2, 3, 3.5）
+    banner = {
+      pattern: 'A · A-a · B · B-b',
+      jp: '二 影 轮 唱',
+      hint: showTutorialHint ? '分身切入半拍！听「咔 · 咔-哒」→ 连按三下！' : '',
+    };
+    cues.push(
+      { beat: base + 0, kind: 'cue_clone', voice: 0, actor: 'rival', flashColor: '#ff5d73' },
+      { beat: base + 1, kind: 'cue_clone', voice: 1, actor: 'rival', flashColor: '#ff9068' },
+      { beat: base + 1.5, kind: 'cue_clone', voice: 2, actor: 'cloneL', flashColor: '#c084ff' },
+    );
+    hits.push(
+      { id: `${bar}-d0`, bar, beat: base + 2, style: 'clone', actor: 'rival', slashDir: 1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-d1`, bar, beat: base + 3, style: 'clone', actor: 'rival', slashDir: -1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-d2`, bar, beat: base + 3.5, style: 'clone', actor: 'cloneL', slashDir: 1, phrase: type, phase, judged: false, result: null },
+    );
+  } else if (type === 'CLONE_TRIO') {
+    // 三影轮唱（本体 + 左墨影 + 右霜影）：阶梯三连「咔-哒-叮」→ 三方依次扑杀「叮-叮-叮」（0, 0.5, 1.0 -> 2, 2.5, 3.0）
+    banner = {
+      pattern: 'A-a-a · · B-b-b',
+      jp: '三 影 轮 唱',
+      hint: showTutorialHint ? '三道身影依次起势 → 半拍间隔三连弹反！' : '',
+    };
+    cues.push(
+      { beat: base + 0, kind: 'cue_clone', voice: 0, actor: 'rival', flashColor: '#ff5d73' },
+      { beat: base + 0.5, kind: 'cue_clone', voice: 1, actor: 'cloneL', flashColor: '#c084ff' },
+      { beat: base + 1.0, kind: 'cue_clone', voice: 2, actor: 'cloneR', flashColor: '#9ef0ff' },
+    );
+    hits.push(
+      { id: `${bar}-t0`, bar, beat: base + 2.0, style: 'clone', actor: 'rival', slashDir: 1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-t1`, bar, beat: base + 2.5, style: 'clone', actor: 'cloneL', slashDir: -1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-t2`, bar, beat: base + 3.0, style: 'clone', actor: 'cloneR', slashDir: 1, phrase: type, phase, judged: false, result: null },
+    );
+  } else if (type === 'CLONE_QUAD') {
+    // 万影四连唱（高潮巅峰！）：四声阶梯「咔-哒-叮-锵」→ 四连半拍疾斩「叮-叮-叮-叮」（0, 0.5, 1.0, 1.5 -> 2, 2.5, 3.0, 3.5）
+    banner = {
+      pattern: 'A-a-a-A · B-b-b-B',
+      jp: '万 影 四 连 斩',
+      hint: showTutorialHint ? '四方合击！紧跟半拍律动四连弹反！' : '',
+    };
+    cues.push(
+      { beat: base + 0, kind: 'cue_clone', voice: 0, actor: 'rival', flashColor: '#ff5d73' },
+      { beat: base + 0.5, kind: 'cue_clone', voice: 1, actor: 'cloneL', flashColor: '#c084ff' },
+      { beat: base + 1.0, kind: 'cue_clone', voice: 2, actor: 'cloneR', flashColor: '#9ef0ff' },
+      { beat: base + 1.5, kind: 'cue_clone', voice: 3, actor: 'rival', flashColor: '#ffffff' },
+    );
+    hits.push(
+      { id: `${bar}-q0`, bar, beat: base + 2.0, style: 'clone', actor: 'rival', slashDir: 1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-q1`, bar, beat: base + 2.5, style: 'clone', actor: 'cloneL', slashDir: -1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-q2`, bar, beat: base + 3.0, style: 'clone', actor: 'cloneR', slashDir: 1, phrase: type, phase, judged: false, result: null },
+      { id: `${bar}-q3`, bar, beat: base + 3.5, style: 'clone', actor: 'rival', slashDir: -1, phrase: type, phase, judged: false, result: null },
+    );
   }
 
   if (customBanner) {
@@ -151,6 +208,7 @@ export function createBar(spec) {
     baseBeat: base,
     type,
     phase,
+    cloneCount,
     isFinale,
     isTransitionFill,
     isSilentBar: type === 'AA_SILENT_B',
@@ -166,39 +224,41 @@ export function createBar(spec) {
   return barObj;
 }
 
-// 正式三乐章曲谱（共 28 小节，约 59 秒高潮迭起）
+// 完整正曲三乐章（30 小节：鸣弦 → 旋阵 → 分身多重唱高潮！）
 export const MAIN_SONG_SPECS = [
-  // ===== 第一乐章 · 鸣弦开锋 =====
-  { type: 'AAAB', phase: 1 },
-  { type: 'AAAB', phase: 1 },
-  { type: 'AABB', phase: 1 },
-  { type: 'AAAB', phase: 1 },
-  { type: 'AAAB', phase: 1 },
-  { type: 'AABB', phase: 1 },
-  { type: 'AABB', phase: 1 },
-  { type: 'AA_SILENT_B', phase: 1, showTutorialHint: true },
+  // ===== 第一乐章 · 鸣弦开锋（单挑基本功，建立心流） =====
+  { type: 'AAAB', phase: 1, cloneCount: 0 },
+  { type: 'AAAB', phase: 1, cloneCount: 0 },
+  { type: 'AABB', phase: 1, cloneCount: 0 },
+  { type: 'AAAB', phase: 1, cloneCount: 0 },
+  { type: 'AAAB', phase: 1, cloneCount: 0 },
+  { type: 'AABB', phase: 1, cloneCount: 0 },
+  { type: 'AABB', phase: 1, cloneCount: 0 },
+  { type: 'AA_SILENT_B', phase: 1, cloneCount: 0, showTutorialHint: true },
 
-  // ===== 第二乐章 · 旋阵流光 =====
-  { type: 'AAAB', phase: 2 },
-  { type: 'AABB', phase: 2 },
-  { type: 'AAAB', phase: 2 },
-  { type: 'AABB', phase: 2 },
-  { type: 'AA_SILENT_B', phase: 2 },
-  { type: 'AABB', phase: 2 },
-  { type: 'AABB', phase: 2 },
-  { type: 'AA_SILENT_B', phase: 2 },
+  // ===== 第二乐章 · 旋阵流光（圆形石阵旋转，节奏融合升华） =====
+  { type: 'AAAB', phase: 2, cloneCount: 0 },
+  { type: 'AABB', phase: 2, cloneCount: 0 },
+  { type: 'AAAB', phase: 2, cloneCount: 0 },
+  { type: 'AABB', phase: 2, cloneCount: 0 },
+  { type: 'AA_SILENT_B', phase: 2, cloneCount: 0 },
+  { type: 'AABB', phase: 2, cloneCount: 0 },
+  { type: 'AABB', phase: 2, cloneCount: 0 },
+  { type: 'AA_SILENT_B', phase: 2, cloneCount: 0 },
 
-  // ===== 第三乐章 · 星穹绚烂 =====
-  { type: 'AABB', phase: 3 },
-  { type: 'AAAB', phase: 3 },
-  { type: 'AABB', phase: 3 },
-  { type: 'AABB', phase: 3 },
-  { type: 'AA_SILENT_B', phase: 3 },
-  { type: 'AABB', phase: 3 },
-  { type: 'AAAB', phase: 3 },
-  { type: 'AABB', phase: 3 },
-  { type: 'AABB', phase: 3 },
-  { type: 'AA_SILENT_B', phase: 3, isFinale: true },
-  { type: 'OUTRO', phase: 3 },
-  { type: 'OUTRO', phase: 3 },
+  // ===== 第三乐章 · 分身轮唱（一分为二 → 一分为三 → 多重唱连环合击！） =====
+  { type: 'CLONE_DUET', phase: 3, cloneCount: 1, showTutorialHint: true },
+  { type: 'CLONE_DUET', phase: 3, cloneCount: 1 },
+  { type: 'AABB', phase: 3, cloneCount: 1 },
+  { type: 'CLONE_DUET', phase: 3, cloneCount: 1 },
+  { type: 'AA_SILENT_B', phase: 3, cloneCount: 1 },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2, showTutorialHint: true },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_DUET', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'CLONE_QUAD', phase: 3, cloneCount: 2, showTutorialHint: true },
+  { type: 'CLONE_TRIO', phase: 3, cloneCount: 2 },
+  { type: 'AA_SILENT_B', phase: 3, cloneCount: 0, isFinale: true },
+  { type: 'OUTRO', phase: 3, cloneCount: 0 },
+  { type: 'OUTRO', phase: 3, cloneCount: 0 },
 ];

@@ -61,7 +61,7 @@ class ClothRibbon {
 
 export class Duelist {
   constructor(role = 'player') {
-    this.role = role; // 'player' | 'rival'
+    this.role = role; // 'player' | 'rival' | 'cloneL' | 'cloneR'
     this.x = 0;
     this.y = 0;
     this.targetX = 0;
@@ -70,6 +70,8 @@ export class Duelist {
     this.swordAngle = role === 'player' ? -0.6 : Math.PI + 0.6;
     this.targetSwordAngle = this.swordAngle;
     this.scale = 1;
+    this.opacity = role.startsWith('clone') ? 0 : 1;
+    this.targetOpacity = role.startsWith('clone') ? 0 : 1;
     this.crouchFactor = 1;
     this.pose = 'idle'; // 'idle' | 'stepBack' | 'iaiSheath' | 'lunge' | 'sidestepL' | 'sidestepR' | 'slash' | 'parry' | 'stagger'
     this.poseTimer = 0;
@@ -77,11 +79,16 @@ export class Duelist {
     this.afterimages = [];
     this.afterimageCooldown = 0;
 
-    // 呼应 Lethal Reflex GIF：青月蓝带浪人 vs 橙红飘带鬼笠武士
-    const ribbonColor = role === 'player' ? '#56c2ff' : '#ff5638';
-    const ribbonColor2 = role === 'player' ? '#9ee6ff' : '#ff8942';
-    this.ribbonA = new ClothRibbon(10, 9.5, ribbonColor, 7.2);
-    this.ribbonB = new ClothRibbon(8, 8.5, ribbonColor2, 5.2);
+    // 呼应 Lethal Reflex：青月浪人 vs 赤鬼本体 vs 墨紫左分身 vs 霜青右分身
+    const palettes = {
+      player: ['#56c2ff', '#9ee6ff'],
+      rival: ['#ff5638', '#ff8942'],
+      cloneL: ['#b86bff', '#e0b8ff'],
+      cloneR: ['#e8f4ff', '#ff7092'],
+    };
+    const [ribbonColor, ribbonColor2] = palettes[role] || palettes.rival;
+    this.ribbonA = new ClothRibbon(10, 9.5, ribbonColor, role.startsWith('clone') ? 6 : 7.2);
+    this.ribbonB = new ClothRibbon(8, 8.5, ribbonColor2, role.startsWith('clone') ? 4.4 : 5.2);
   }
 
   snapTo(x, y) {
@@ -188,6 +195,7 @@ export class Duelist {
     }
 
     this.flashWhite = Math.max(0, this.flashWhite - dt * 5.5);
+    this.opacity += (this.targetOpacity - this.opacity) * Math.min(1, dt * 8);
 
     const windX = (-115 - windStrength * 130) - (this.x - prevX) * 7;
     const windY = (18 + windStrength * 22) - (this.y - prevY) * 7;
@@ -198,31 +206,50 @@ export class Duelist {
   }
 
   draw(ctx, beatPulse = 0) {
+    if (this.opacity <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = this.opacity;
+
+    const isClone = this.role === 'cloneL' || this.role === 'cloneR';
+
     // 1. 黑烟/墨影残影链
     for (const ai of this.afterimages) {
       const t = Math.max(0, ai.life / ai.maxLife);
-      this._drawSilhouette(ctx, ai.x, ai.y, ai.facing, ai.swordAngle, ai.tint, ai.rim, t * 0.78);
+      this._drawSilhouette(ctx, ai.x, ai.y, ai.facing, ai.swordAngle, ai.tint, ai.rim, t * 0.78 * this.opacity);
     }
 
     // 2. 俯斜地面投影
     ctx.save();
     ctx.translate(this.x + 12, this.y + 24);
     ctx.scale(1.18, 0.52);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.fillStyle = isClone ? 'rgba(20, 8, 34, 0.45)' : 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
     ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
+    // 分身幽影墨雾光环
+    if (isClone) {
+      ctx.save();
+      const aura = ctx.createRadialGradient(this.x, this.y, 10, this.x, this.y, 46);
+      aura.addColorStop(0, this.role === 'cloneL' ? 'rgba(145, 70, 255, 0.32)' : 'rgba(220, 240, 255, 0.28)');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 3. 飘带
-    this.ribbonA.draw(ctx, 0.94);
-    this.ribbonB.draw(ctx, 0.88);
+    this.ribbonA.draw(ctx, 0.94 * this.opacity);
+    this.ribbonB.draw(ctx, 0.88 * this.opacity);
 
     // 4. 武士本体
     ctx.save();
     ctx.translate(this.x, this.y);
     const breath = 1 + beatPulse * 0.035;
-    const s = this.scale * breath * this.crouchFactor;
+    const s = this.scale * breath * this.crouchFactor * (isClone ? 0.94 : 1);
     ctx.scale(s, s);
 
     const isPlayer = this.role === 'player';
@@ -231,7 +258,7 @@ export class Duelist {
     // 羽织/披风与护肩
     ctx.save();
     ctx.rotate(this.facing);
-    ctx.fillStyle = whiteHit ? '#ffffff' : (isPlayer ? '#1b2334' : '#251318');
+    ctx.fillStyle = whiteHit ? '#ffffff' : (isPlayer ? '#1b2334' : (this.role === 'cloneL' ? '#1c1228' : (this.role === 'cloneR' ? '#1e222e' : '#251318')));
     ctx.beginPath();
     ctx.ellipse(-6, 0, 23, 27, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -243,7 +270,6 @@ export class Duelist {
     const bladeLen = isPlayer ? 70 : 76;
 
     if (this.pose === 'iaiSheath' || this.pose === 'stepBack') {
-      // 漆黑刀鞘 + 金属刀锷微光
       ctx.strokeStyle = '#0e0e14';
       ctx.lineWidth = 6;
       ctx.lineCap = 'round';
@@ -252,17 +278,16 @@ export class Duelist {
       ctx.lineTo(16 + bladeLen * 0.9, -2);
       ctx.stroke();
 
-      ctx.strokeStyle = isPlayer ? '#8be3ff' : '#ffd59e';
+      ctx.strokeStyle = isPlayer ? '#8be3ff' : (this.role === 'cloneL' ? '#d49eff' : '#ffd59e');
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(20, -6);
       ctx.lineTo(20, 6);
       ctx.stroke();
     } else {
-      ctx.shadowColor = isPlayer ? '#80e4ff' : '#ff4b4b';
+      ctx.shadowColor = isPlayer ? '#80e4ff' : (this.role === 'cloneL' ? '#c084ff' : (this.role === 'cloneR' ? '#e8f6ff' : '#ff4b4b'));
       ctx.shadowBlur = this.pose === 'lunge' || this.pose === 'parry' || this.pose === 'slash' ? 22 : 8;
 
-      // 刀柄
       ctx.strokeStyle = '#181820';
       ctx.lineWidth = 4.6;
       ctx.beginPath();
@@ -270,8 +295,7 @@ export class Duelist {
       ctx.lineTo(24, 0);
       ctx.stroke();
 
-      // 弧形雪白太刀刃
-      ctx.strokeStyle = whiteHit ? '#ffffff' : (isPlayer ? '#eef9ff' : '#ffe8e8');
+      ctx.strokeStyle = whiteHit ? '#ffffff' : (isPlayer ? '#eef9ff' : (this.role === 'cloneL' ? '#f3e5ff' : '#ffe8e8'));
       ctx.lineWidth = 3.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -281,7 +305,7 @@ export class Duelist {
     }
     ctx.restore();
 
-    // 标志性大斗笠（GIF 00:06.5 闪白武士质感！）
+    // 标志性大斗笠
     const hatR = 28;
     const hatGrad = ctx.createRadialGradient(-5, -6, 2, 0, 0, hatR);
     if (whiteHit) {
@@ -291,6 +315,14 @@ export class Duelist {
       hatGrad.addColorStop(0, '#626b7e');
       hatGrad.addColorStop(0.55, '#2d3446');
       hatGrad.addColorStop(1, '#141822');
+    } else if (this.role === 'cloneL') {
+      hatGrad.addColorStop(0, '#4f2c68');
+      hatGrad.addColorStop(0.55, '#211230');
+      hatGrad.addColorStop(1, '#0d0714');
+    } else if (this.role === 'cloneR') {
+      hatGrad.addColorStop(0, '#5a6375');
+      hatGrad.addColorStop(0.55, '#242936');
+      hatGrad.addColorStop(1, '#0e1018');
     } else {
       hatGrad.addColorStop(0, '#662b26');
       hatGrad.addColorStop(0.55, '#2e1416');
@@ -301,7 +333,6 @@ export class Duelist {
     ctx.arc(0, 0, hatR, 0, Math.PI * 2);
     ctx.fill();
 
-    // 斗笠竹编放射细纹
     ctx.strokeStyle = whiteHit ? 'rgba(180,190,205,0.4)' : 'rgba(255, 255, 255, 0.08)';
     ctx.lineWidth = 1;
     for (let i = 0; i < 8; i++) {
@@ -312,27 +343,32 @@ export class Duelist {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = isPlayer ? 'rgba(130, 220, 255, 0.58)' : 'rgba(255, 102, 76, 0.68)';
+    const rimColor = isPlayer
+      ? 'rgba(130, 220, 255, 0.58)'
+      : (this.role === 'cloneL'
+        ? 'rgba(205, 145, 255, 0.72)'
+        : (this.role === 'cloneR' ? 'rgba(235, 245, 255, 0.72)' : 'rgba(255, 102, 76, 0.68)'));
+    ctx.strokeStyle = rimColor;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(0, 0, hatR - 1, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 青月 / 赤弦徽记
     ctx.save();
     ctx.rotate(this.facing);
-    ctx.strokeStyle = isPlayer ? '#7be0ff' : '#ff5b42';
+    ctx.strokeStyle = isPlayer ? '#7be0ff' : (this.role === 'cloneL' ? '#d096ff' : (this.role === 'cloneR' ? '#f2f7ff' : '#ff5b42'));
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(6, 0, 9.5, -Math.PI * 0.55, Math.PI * 0.55);
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = isPlayer ? '#dff7ff' : '#ff9878';
+    ctx.fillStyle = isPlayer ? '#dff7ff' : (this.role === 'cloneL' ? '#eccaff' : '#ff9878');
     ctx.beginPath();
     ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.restore();
     ctx.restore();
   }
 

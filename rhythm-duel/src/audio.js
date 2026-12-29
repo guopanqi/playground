@@ -316,9 +316,9 @@ export class AudioEngine {
   }
 
   // ====== 按乐章渐进编排每小节配乐 ======
-  // phase: 0=序章习拍(极简鼓点), 1=第一乐章鸣弦(主题旋律进入), 2=第二乐章旋阵(尺八+和弦+加密律动), 3=第三乐章绚烂终章(全编配高潮)
+  // phase: 0=序章习拍, 1=第一乐章鸣弦, 2=第二乐章旋阵, 3=第三乐章分身轮唱
   scheduleBarBacking(barStartTime, beatDur, barIndex, phase, momentum = 0.5, options = {}) {
-    const { isSilentBar = false, isTransitionFill = false, isOutro = false } = options;
+    const { isSilentBar = false, isTransitionFill = false, isOutro = false, isCloneCanonBar = false } = options;
     if (isOutro) return;
 
     // 序章转正曲的震撼太鼓滚奏 + 铜锣开幕！
@@ -360,14 +360,15 @@ export class AudioEngine {
       }
     }
 
-    // 三味线/古筝旋律层（随乐章 1 -> 2 -> 3 明显渐进升华！）
+    // 三味线/古筝旋律层（在分身轮唱小节的前两拍自动让出中高频空间，让分身多声部清晰成为主角！）
     if (!isSilentBar) {
       const bank = phase === 1 ? MELODY_M1 : (phase === 2 ? MELODY_M2 : MELODY_M3);
       const line = bank[barIndex % bank.length];
-      const baseVol = (phase === 1 ? 0.19 : phase === 2 ? 0.23 : 0.27) + momentum * 0.06;
-      for (let i = 0; i < 8; i++) {
+      const baseVol = (phase === 1 ? 0.19 : phase === 2 ? 0.22 : 0.2) + momentum * 0.05;
+      const startStep = isCloneCanonBar ? 4 : 0; // 分身轮唱前两拍(step 0..3)留白给多声部提示音，后两拍(step 4..7)合奏爆发！
+      for (let i = startStep; i < 8; i++) {
         if (line[i]) {
-          this.playKoto(barStartTime + beatDur * (i * 0.5), line[i], baseVol, beatDur * 0.56);
+          this.playKoto(barStartTime + beatDur * (i * 0.5), line[i], baseVol, beatDur * 0.52);
         }
       }
     }
@@ -381,17 +382,24 @@ export class AudioEngine {
         ['A2', 'E3', 'C4'],
       ];
       const chord = chords[(barIndex >> 1) % chords.length];
-      this.playPadChord(barStartTime, chord, beatDur * 3.9, phase >= 3 ? 0.11 : 0.075);
+      this.playPadChord(barStartTime, chord, beatDur * 3.9, phase >= 3 ? 0.085 : 0.07);
 
       const fluteLine = phase >= 3 ? ['A5', 'G5', 'F5', 'D5'] : ['A4', 'D5', 'C5', 'A4'];
-      this.playShakuhachi(barStartTime, fluteLine[(barIndex >> 1) % fluteLine.length], beatDur * 3.5, phase >= 3 ? 0.18 : 0.13);
+      this.playShakuhachi(barStartTime, fluteLine[(barIndex >> 1) % fluteLine.length], beatDur * 3.5, isCloneCanonBar ? 0.11 : (phase >= 3 ? 0.15 : 0.12));
     }
 
-    // 乐章 3 绚烂终章：加入星穹般的清澈高音钟琴泛音点缀
+    // 乐章 3 绚烂终章：高音钟琴泛音点缀（轮唱小节只在后半拍点缀，不抢 Call 提示音）
     if (phase >= 3 && !isSilentBar) {
       const bells = ['D5', 'A5', 'F5', 'C6'];
-      this.playShimmerBell(barStartTime, bells[barIndex % bells.length], 0.11);
-      this.playShimmerBell(barStartTime + beatDur * 2, bells[(barIndex + 2) % bells.length], 0.09);
+      if (!isCloneCanonBar) {
+        this.playShimmerBell(barStartTime, bells[barIndex % bells.length], 0.09);
+      }
+      this.playShimmerBell(barStartTime + beatDur * 2, bells[(barIndex + 2) % bells.length], 0.085);
+    }
+
+    // 分身轮唱小节前两拍轻微低通避让伴奏，确保三道分声部 100% 清澈透亮！
+    if (isCloneCanonBar) {
+      this.duckMusic(barStartTime, beatDur * 1.85, 1900, 0.38);
     }
   }
 
@@ -476,6 +484,77 @@ export class AudioEngine {
     ng.connect(this.cueBus);
     noise.start(time);
     noise.stop(time + 0.036);
+  }
+
+  // 分身多重唱提示音：清晰五声音阶阶梯（D5 → G5 → A5 → D6）+ 干脆木拍瞬态 + 立体声方位感，闭眼也能一耳分清三声部！
+  playCueCloneVoice(time, voiceIndex = 0) {
+    const voiceProfiles = [
+      { note: 587.33, wood: 1480, pan: -0.15 }, // 声部 0（本体 · 赤红）：D5 沉稳清晰
+      { note: 783.99, wood: 2150, pan: -0.58 }, // 声部 1（左影 · 墨紫）：G5 左声道明亮跃升
+      { note: 880.00, wood: 2880, pan: 0.58 },  // 声部 2（右影 · 霜白）：A5 右声道清脆高扬
+      { note: 1174.66, wood: 3560, pan: 0.0 },  // 声部 3（四连顶音）：D6 中央极亮收束
+    ];
+    const p = voiceProfiles[voiceIndex % voiceProfiles.length];
+
+    const outNode = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : this.ctx.createGain();
+    if (outNode.pan) outNode.pan.setValueAtTime(p.pan, time);
+    outNode.connect(this.cueBus);
+
+    // 1. 极具辨识度的音阶主音（让多重唱像真正的音乐旋律阶梯一样好听好记！）
+    const tone = this.ctx.createOscillator();
+    const overtone = this.ctx.createOscillator();
+    tone.type = 'triangle';
+    overtone.type = 'sine';
+    tone.frequency.setValueAtTime(p.note, time);
+    overtone.frequency.setValueAtTime(p.note * 2, time);
+
+    const tGain = this.ctx.createGain();
+    tGain.gain.setValueAtTime(0.001, time);
+    tGain.gain.linearRampToValueAtTime(0.56, time + 0.004);
+    tGain.gain.exponentialRampToValueAtTime(0.001, time + 0.24);
+
+    const oGain = this.ctx.createGain();
+    oGain.gain.setValueAtTime(0.001, time);
+    oGain.gain.linearRampToValueAtTime(0.26, time + 0.003);
+    oGain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+
+    tone.connect(tGain);
+    overtone.connect(oGain);
+    tGain.connect(outNode);
+    oGain.connect(outNode);
+    tone.start(time);
+    overtone.start(time);
+    tone.stop(time + 0.26);
+    overtone.stop(time + 0.18);
+
+    // 2. 极干脆的拍子木打击瞬态（穿透任何背景鼓点！）
+    const click = this.ctx.createOscillator();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(p.wood, time);
+    click.frequency.exponentialRampToValueAtTime(p.wood * 0.82, time + 0.045);
+    const cGain = this.ctx.createGain();
+    cGain.gain.setValueAtTime(0.001, time);
+    cGain.gain.linearRampToValueAtTime(0.46, time + 0.002);
+    cGain.gain.exponentialRampToValueAtTime(0.001, time + 0.055);
+    click.connect(cGain);
+    cGain.connect(outNode);
+    click.start(time);
+    click.stop(time + 0.065);
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = p.wood * 1.15;
+    bp.Q.value = 3.0;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.36, time);
+    ng.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(outNode);
+    noise.start(time);
+    noise.stop(time + 0.035);
   }
 
   playChime(time, longTail = false) {
