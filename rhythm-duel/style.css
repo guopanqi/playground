@@ -309,6 +309,127 @@ body {
   background: rgba(255, 255, 255, 0.12);
 }
 
+.popover-action-btn.accent-debug {
+  border-color: rgba(107, 224, 255, 0.42);
+  color: #a8ebff;
+}
+
+/* ====== 可折叠调试实验台（默认隐藏，左下角紧凑悬浮，不遮挡中央武士） ====== */
+.debug-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  width: 248px;
+  padding: 12px 13px;
+  background: rgba(11, 12, 18, 0.86);
+  border: 1px solid rgba(107, 224, 255, 0.28);
+  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(10px);
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.debug-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: #b5ecff;
+}
+
+.debug-delta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--gold);
+  margin-left: auto;
+}
+
+.debug-close {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.debug-close:hover {
+  color: #fff;
+}
+
+.debug-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.debug-label {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.debug-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.debug-row {
+  display: flex;
+  gap: 5px;
+}
+
+.dbg-btn {
+  flex: 1;
+  padding: 5px 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(244, 239, 230, 0.85);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.dbg-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.dbg-btn.active {
+  background: rgba(107, 224, 255, 0.2);
+  border-color: rgba(107, 224, 255, 0.72);
+  color: #fff;
+}
+
+.dbg-btn.span-2 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .debug-dock {
+    left: 10px;
+    right: 10px;
+    bottom: 112px;
+    width: auto;
+    padding: 10px 12px;
+  }
+}
+
 /* ====== 极简沉浸式局内 HUD（宽屏与手机竖屏皆永不遮挡中央舞台！） ====== */
 .hud {
   position: fixed;

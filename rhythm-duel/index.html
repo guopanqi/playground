@@ -31,6 +31,7 @@
           </div>
         </div>
         <div class="hud-actions">
+          <button id="btn-debug-hud" class="chip-btn" title="切换调试实验面板 (D)">调试</button>
           <button id="btn-skip-practice" class="chip-btn accent-gold hidden-soft">跳过</button>
           <button id="btn-restart-hud" class="chip-btn">重来</button>
           <button id="btn-menu-hud" class="chip-btn">菜单</button>
@@ -82,6 +83,7 @@
         <span>显示底部节拍辅助环</span>
       </label>
       <button id="btn-start-song" class="popover-action-btn">跳过习拍 · 直入正曲</button>
+      <button id="btn-open-debug" class="popover-action-btn accent-debug">进入调试实验台（单句循环 / 自动示范）</button>
     </div>
 
     <div class="title-header">
@@ -145,6 +147,44 @@
       </div>
     </div>
   </section>
+
+  <!-- 调试实验台（仅调试模式下显示，绝不打扰正常游戏沉浸感） -->
+  <aside id="debug-dock" class="debug-dock hidden">
+    <div class="debug-head">
+      <span class="debug-title">节拍实验台</span>
+      <span id="debug-delta" class="debug-delta">-- ms</span>
+      <button id="btn-close-debug" class="debug-close" title="收起 (D)">×</button>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-label">单句循环 / 跳段</div>
+      <div class="debug-grid" id="debug-pattern-btns">
+        <button class="dbg-btn" data-loop="AAAB">居合 AAAB</button>
+        <button class="dbg-btn" data-loop="AABB">双斩 AABB</button>
+        <button class="dbg-btn" data-loop="AA_SILENT_B">静默一拍</button>
+        <button class="dbg-btn" data-loop="CLONE_DUET">二影轮唱</button>
+        <button class="dbg-btn active" data-loop="CLONE_TRIO">三影轮唱</button>
+        <button class="dbg-btn" data-loop="CLONE_QUAD">万影四连</button>
+        <button class="dbg-btn span-2" data-loop="ACT3_FULL">连续演奏第三乐章</button>
+      </div>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-label">语速</div>
+      <div class="debug-row" id="debug-speed-btns">
+        <button class="dbg-btn" data-speed="0.7">0.7×</button>
+        <button class="dbg-btn" data-speed="0.85">0.85×</button>
+        <button class="dbg-btn active" data-speed="1">1.0×</button>
+      </div>
+    </div>
+
+    <div class="debug-section">
+      <div class="debug-row">
+        <button id="btn-dbg-autoplay" class="dbg-btn toggle-btn">自动示范: 关</button>
+        <button id="btn-dbg-backing" class="dbg-btn toggle-btn">伴奏: 全配乐</button>
+      </div>
+    </div>
+  </aside>
 
   <script type="module" src="./src/game.js"></script>
 </body>
